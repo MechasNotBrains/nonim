@@ -6,6 +6,7 @@
 #____________________________________________________________|
 # @deps nimc
 import "$nim"/compiler/[ast, types]
+from "$nim"/compiler/lexer import getPrecedence, Token, TokType, tkAnd, tkOr
 # @deps std
 import std/options
 import std/strutils
@@ -58,7 +59,8 @@ proc expression (state :var State; node :PNode) :astTF.Id
 proc expression_keyword (state :var State; name :string) :astTF.Id
 proc expression_array_type (state :var State; node :PNode) :astTF.Id
 proc procedure_build (state :var State; node :PNode) :astTF.Id
-proc procedure_type (state :var State; node :PNode; name = none(astTF.Identifier); private = none(bool)) :astTF.Id
+proc expression_type (state :var State; type_id :astTF.Id) :astTF.Id
+proc procedure_type (state :var State; node :PNode; name = none(astTF.Identifier)) :astTF.Id
 proc statement_body (state :var State; node :PNode; top_level :bool = false) :astTF.Id
 proc statement_pragma_define (state :var State; node :PNode) :astTF.Id
 proc is_at_prefix (node :PNode; prefix :string) :bool
@@ -112,7 +114,7 @@ proc make_depth (state :var State; node :PNode) :astTF.Id=
 proc name_add (state :var State; name :string) :astTF.Location=
   let start = uint64(state.source.len)
   state.source.add(name)
-  let finish = uint64(state.source.len)
+  let finish = uint64(state.source.len) - 1
   state.ast.data.modules[state.module].source = state.source
   return astTF.Location(start: start, `end`: finish)
 #___________________
@@ -229,7 +231,7 @@ proc type_from_sym (state :var State; node :PNode) :Option[astTF.Id]=
       ))
       let ptr_id = state.ast.add_type(astTF.Type(
         kind  : astTF.tPtr,
-        `ptr` : astTF.TypePtr(target: target_id),
+        `ptr` : astTF.TypePtr(target: state.expression_type(target_id)),
       ))
       return some(state.ast.add_expression(astTF.Expression(
         kind   : astTF.eType,
@@ -362,6 +364,25 @@ proc expression_literal_bool (state :var State; value :string) :astTF.Id=
     literal : astTF.ExpressionLiteral(kind: astTF.LiteralKind.bool, value: value_loc),
   ))
 
+proc literal_hexadecimal (node :PNode) :string=
+  let is_negative = node.kind in Int and node.intVal < 0
+  let bits        = cast[uint64](node.intVal)
+  let magnitude   = if is_negative: 0'u64 - bits else: bits
+  let digits      = toHex(magnitude).strip(trailing = false, chars = {'0'})
+  (if is_negative: "-" else: "") & "0x" & (if digits.len == 0: "0" else: digits)
+
+proc literal_suffix (state :State; node :PNode) :string=
+  if state.target != Language.Nim : return ""
+  if node.kind notin UInt         : return ""
+  if node.intVal >= 0             : return ""
+  return "'u64"
+
+proc literal_text (state :State; node :PNode) :string=
+  let is_integer     = node.kind in Int or node.kind in UInt
+  let is_hexadecimal = is_integer and nfBase16 in node.flags
+  let digits         = if is_hexadecimal: node.literal_hexadecimal() else: node.strValue
+  return digits & state.literal_suffix(node)
+
 proc expression_literal (state :var State; node :PNode) :astTF.Id=
   if node.kind in Nil: return state.expression_literal_nil()
   let literal_kind = case node.kind
@@ -371,7 +392,7 @@ proc expression_literal (state :var State; node :PNode) :astTF.Id=
     of Float : astTF.LiteralKind.float
     of Str   : astTF.LiteralKind.string
     else     : astTF.LiteralKind.generic
-  let value_loc = state.name_add(node.strValue)
+  let value_loc = state.name_add(state.literal_text(node))
   let literal_variant = if node.kind == nkTripleStrLit:
     some(astTF.Identifier(location: state.name_add("\"\"\"")))
   else:
@@ -417,7 +438,7 @@ proc type_instantiation (state :var State; node :PNode) :astTF.Id=
       name          : astTF.Identifier(location: name_loc),
       instantiation : first_argument,  ),  ))
 
-proc procedure_type (state :var State; node :PNode; name = none(astTF.Identifier); private = none(bool)) :astTF.Id=
+proc procedure_type (state :var State; node :PNode; name = none(astTF.Identifier)) :astTF.Id=
   let params_node      = node[0]
   var first_argument   = none(astTF.Id)
   var previous_binding = none(astTF.Id)
@@ -457,7 +478,6 @@ proc procedure_type (state :var State; node :PNode; name = none(astTF.Identifier
       return_type = some(state.expression_type(return_node))
   let proc_data = astTF.Procedure(
     name       : name,
-    private    : private,
     arguments  : first_argument,
     returnType : return_type,
   )
@@ -498,7 +518,7 @@ proc type_node_to_type_id (state :var State; node :PNode; mutable = false) :astT
     let target_id = state.type_node_to_type_id(node[0], mutable)
     return state.ast.add_type(astTF.Type(
       kind  : astTF.tPtr,
-      `ptr` : astTF.TypePtr(target: target_id, mutable: some(mutable)),
+      `ptr` : astTF.TypePtr(target: state.expression_type(target_id), mutable: some(mutable)),
     ))
   of nkProcTy:
     return state.procedure_type(node)
@@ -532,7 +552,7 @@ proc type_node_to_type_id (state :var State; node :PNode; mutable = false) :astT
     ))
     return state.ast.add_type(astTF.Type(
       kind  : astTF.tPtr,
-      `ptr` : astTF.TypePtr(target: void_id, mutable: some(mutable)),
+      `ptr` : astTF.TypePtr(target: state.expression_type(void_id), mutable: some(mutable)),
     ))
   let name     = state.translate_type(node.name())
   let name_loc = state.name_add(name)
@@ -600,7 +620,7 @@ proc expression_dot (state :var State; node :PNode) :astTF.Id=
     affix      : astTF.ExpressionAffix(
       left     : some(left_id),
       right    : some(right_id),
-      operator : operator_loc,  ),  ))
+      operator : astTF.Operator(name: astTF.Identifier(location: operator_loc)),  ),  ))
 
 proc translate_operator (state :State; operator :string) :string=
   if state.target == Language.Zig:
@@ -616,7 +636,7 @@ proc expression_optional_call (state :var State; node :PNode) :astTF.Id=
   let unwrap_loc = state.name_add(".?")
   let unwrap_id  = state.ast.add_expression(astTF.Expression(
     kind         : astTF.eAffix,
-    affix        : astTF.ExpressionAffix(left: some(left_id), operator: unwrap_loc),
+    affix        : astTF.ExpressionAffix(left: some(left_id), operator: astTF.Operator(name: astTF.Identifier(location: unwrap_loc))),
   ))
   var first_argument   = none(astTF.Id)
   var previous_binding = none(astTF.Id)
@@ -656,7 +676,93 @@ proc infix_from_prefix (left :PNode; prefix :PNode) :PNode=
 proc infix_from_command (node :PNode) :PNode=
   infix_from_prefix(node[0], node[1])
 
+proc arrow_is_operator (node :PNode) :bool=
+  node.kind == nkInfix and node[0].kind == nkIdent and node[0].ident.s == "->"
+
+proc infix_is_binary (node :PNode) :bool=
+  node.kind == nkInfix and node[0].kind == nkIdent and not node.arrow_is_operator()
+
+proc infix_power (operator :PNode) :int=
+  if operator.ident.s == "&&": return getPrecedence(Token(tokType: tkAnd, ident: operator.ident))
+  if operator.ident.s == "||": return getPrecedence(Token(tokType: tkOr, ident: operator.ident))
+  getPrecedence(operator.ident)
+
+proc infix_is_right_associative (operator :PNode) :bool=
+  operator.ident.s[0] == '^'
+
+proc infix_is_misplaced (node :PNode) :bool=
+  if node.kind != nkInfix or node[0].kind != nkIdent: return false
+  if node.arrow_is_operator():
+    if node[2].kind in {nkInfix, nkDotExpr, nkBracketExpr, nkCall}: return true
+    if node[1].kind == nkPrefix: return true
+    if node[1].infix_is_binary(): return true
+  else:
+    let power = node[0].infix_power()
+    if node[1].infix_is_binary() and node[1][0].infix_power() < power: return true
+    if node[2].infix_is_binary():
+      let right_power = node[2][0].infix_power()
+      if right_power < power: return true
+      if right_power == power and not node[0].infix_is_right_associative(): return true
+  node[1].infix_is_misplaced() or node[2].infix_is_misplaced()
+
+proc infix_flatten (node :PNode; operands :var seq[PNode]; operators :var seq[PNode]) =
+  if node.kind != nkInfix or node[0].kind != nkIdent:
+    operands.add node
+    return
+  node[1].infix_flatten(operands, operators)
+  operators.add node[0]
+  node[2].infix_flatten(operands, operators)
+
+proc infix_create (operator :PNode; left :PNode; right :PNode) :PNode=
+  result = newNodeI(nkInfix, left.info)
+  result.add operator
+  result.add left
+  result.add right
+
+proc arrow_copy (node :PNode; child_id :int; child :PNode) :PNode=
+  result = newNodeI(node.kind, node.info)
+  for id in 0 ..< node.safeLen:
+    result.add(if id == child_id: child else: node[id])
+
+proc arrow_apply (operator :PNode; left :PNode; right :PNode) :PNode=
+  if right.kind in {nkDotExpr, nkBracketExpr, nkCall}:
+    return right.arrow_copy(0, arrow_apply(operator, left, right[0]))
+  infix_create(operator, left, right)
+
+proc arrow_merge (operator :PNode; left :PNode; right :PNode) :PNode=
+  if left.kind == nkPrefix:
+    return left.arrow_copy(1, arrow_merge(operator, left[1], right))
+  arrow_apply(operator, left, right)
+
+proc infix_rebuild (operands :seq[PNode]; operators :seq[PNode]; position :var int; minimum :int) :PNode=
+  result = operands[position]
+  while position < operators.len:
+    let operator = operators[position]
+    let power    = operator.infix_power()
+    if power < minimum: break
+    position.inc
+    let next  = if operator.infix_is_right_associative(): power else: power + 1
+    let right = infix_rebuild(operands, operators, position, next)
+    result = infix_create(operator, result, right)
+
+proc infix_resolve (node :PNode) :PNode=
+  var flat_operands  :seq[PNode]
+  var flat_operators :seq[PNode]
+  node.infix_flatten(flat_operands, flat_operators)
+  var operands  = @[flat_operands[0]]
+  var operators :seq[PNode]
+  for id, operator in flat_operators:
+    if operator.ident.s == "->":
+      operands[^1] = arrow_merge(operator, operands[^1], flat_operands[id + 1])
+      continue
+    operators.add operator
+    operands.add flat_operands[id + 1]
+  var position = 0
+  infix_rebuild(operands, operators, position, low(int))
+
 proc expression_infix (state :var State; node :PNode) :astTF.Id=
+  if state.target == Language.C and not state.typed and node.infix_is_misplaced():
+    return state.expression(node.infix_resolve())
   let operator_node = node[0]
   if operator_node.name() == ".?":
     return state.expression_optional_call(node)
@@ -667,7 +773,7 @@ proc expression_infix (state :var State; node :PNode) :astTF.Id=
       kind       : astTF.eAffix,
       affix      : astTF.ExpressionAffix(
         left     : some(left_id),
-        operator : unwrap_loc,
+        operator : astTF.Operator(name: astTF.Identifier(location: unwrap_loc)),
       ),
     ))
     let right_node = node[2]
@@ -679,7 +785,7 @@ proc expression_infix (state :var State; node :PNode) :astTF.Id=
         affix      : astTF.ExpressionAffix(
           left     : some(unwrap_id),
           right    : some(method_id),
-          operator : dot_loc,
+          operator : astTF.Operator(name: astTF.Identifier(location: dot_loc)),
         ),
       ))
       var first_arg      = none(astTF.Id)
@@ -707,7 +813,7 @@ proc expression_infix (state :var State; node :PNode) :astTF.Id=
         kind       : astTF.eAffix,
         affix      : astTF.ExpressionAffix(
           right    : some(unwrap_id),
-          operator : addr_loc,
+          operator : astTF.Operator(name: astTF.Identifier(location: addr_loc)),
         ),
       ))
     let dot_loc = state.name_add(".")
@@ -717,7 +823,7 @@ proc expression_infix (state :var State; node :PNode) :astTF.Id=
       affix      : astTF.ExpressionAffix(
         left     : some(unwrap_id),
         right    : some(right_id),
-        operator : dot_loc,
+        operator : astTF.Operator(name: astTF.Identifier(location: dot_loc)),
       ),
     ))
   let left_node    = node[1]
@@ -737,7 +843,7 @@ proc expression_infix (state :var State; node :PNode) :astTF.Id=
       affix      : astTF.ExpressionAffix(
         left     : some(left_id),
         right    : some(return_id),
-        operator : operator_loc,  ),  ))
+        operator : astTF.Operator(name: astTF.Identifier(location: operator_loc)),  ),  ))
   if operator_node.name() == "..^":
     if right_node.kind == nkIntLit and right_node.intVal == 1:
       let left_id      = state.expression(left_node)
@@ -746,7 +852,7 @@ proc expression_infix (state :var State; node :PNode) :astTF.Id=
         kind       : astTF.eAffix,
         affix      : astTF.ExpressionAffix(
           left     : some(left_id),
-          operator : operator_loc,
+          operator : astTF.Operator(name: astTF.Identifier(location: operator_loc)),
           right    : none(astTF.Id),
         ),
       ))
@@ -759,7 +865,7 @@ proc expression_infix (state :var State; node :PNode) :astTF.Id=
           kind       : astTF.eAffix,
           affix      : astTF.ExpressionAffix(
             left     : some(left_id),
-            operator : operator_loc,
+            operator : astTF.Operator(name: astTF.Identifier(location: operator_loc)),
             right    : none(astTF.Id),
           ),
         ))
@@ -772,7 +878,7 @@ proc expression_infix (state :var State; node :PNode) :astTF.Id=
     affix      : astTF.ExpressionAffix(
       left     : some(left_id),
       right    : some(right_id),
-      operator : operator_loc,
+      operator : astTF.Operator(name: astTF.Identifier(location: operator_loc)),
     ),
   ))
 
@@ -829,7 +935,7 @@ proc expression_dot_leading (state :var State; node :PNode) :astTF.Id=
     let dot_loc  = state.name_add(".")
     return state.ast.add_expression(astTF.Expression(
       kind  : astTF.eAffix,
-      affix : astTF.ExpressionAffix(right: some(value_id), operator: dot_loc),
+      affix : astTF.ExpressionAffix(right: some(value_id), operator: astTF.Operator(name: astTF.Identifier(location: dot_loc))),
     ))
   result = state.expression_tuple(node, first=1)
 
@@ -838,7 +944,7 @@ proc expression_addr (state :var State; operand :PNode) :astTF.Id=
   let operator_loc = state.name_add("&")
   result = state.ast.add_expression(astTF.Expression(
     kind  : astTF.eAffix,
-    affix : astTF.ExpressionAffix(right: some(operand_id), operator: operator_loc),
+    affix : astTF.ExpressionAffix(right: some(operand_id), operator: astTF.Operator(name: astTF.Identifier(location: operator_loc))),
   ))
 
 proc expression_call (state :var State; node :PNode) :astTF.Id=
@@ -1010,7 +1116,7 @@ proc expression_prefix (state :var State; node :PNode) :astTF.Id=
     kind       : astTF.eAffix,
     affix      : astTF.ExpressionAffix(
       right    : some(right_id),
-      operator : operator_loc,  ),  ))
+      operator : astTF.Operator(name: astTF.Identifier(location: operator_loc)),  ),  ))
 
 proc expression_deref (state :var State; node :PNode) :astTF.Id=
   let object_id    = state.expression(node[0])
@@ -1019,7 +1125,7 @@ proc expression_deref (state :var State; node :PNode) :astTF.Id=
       kind       : astTF.eAffix,
       affix      : astTF.ExpressionAffix(
         right    : some(object_id),
-        operator : state.name_add("*"),
+        operator : astTF.Operator(name: astTF.Identifier(location: state.name_add("*"))),
       ),
     ))
   let operator_loc = state.name_add(".*")
@@ -1027,7 +1133,7 @@ proc expression_deref (state :var State; node :PNode) :astTF.Id=
     kind       : astTF.eAffix,
     affix      : astTF.ExpressionAffix(
       left     : some(object_id),
-      operator : operator_loc,
+      operator : astTF.Operator(name: astTF.Identifier(location: operator_loc)),
     ),
   ))
 
@@ -1081,7 +1187,7 @@ proc expression_catch_keyword (state :var State; error_union :astTF.Id; capture 
     kind  : astTF.eAffix,
     affix : astTF.ExpressionAffix(
       left     : some(error_union),
-      operator : state.name_add("catch"),
+      operator : astTF.Operator(name: astTF.Identifier(location: state.name_add("catch"))),
       right    : some(handler_id),
     ),
   ))
@@ -1117,7 +1223,7 @@ proc expression_catch (state :var State; node :PNode) :astTF.Id=
       kind       : astTF.eAffix,
       affix      : astTF.ExpressionAffix(
         left     : some(left_id),
-        operator : state.name_add("="),
+        operator : astTF.Operator(name: astTF.Identifier(location: state.name_add("="))),
         right    : some(catch_id),  ),  ))
   result = state.expression_catch_keyword(error_union, capture, handler_id)
 
@@ -1192,7 +1298,7 @@ proc expression_keyword_body (state :var State; keyword_name :string; body_node 
           let depth_id = some(state.make_depth(section))
           let stmt_id  = state.ast.add_statement(astTF.Statement(
             kind      : astTF.sProcedure,
-            procedure : astTF.StatementProcedure(id: procedure_id, depth: depth_id),
+            procedure : astTF.StatementProcedure(id: procedure_id, depth: depth_id, private: some(state.declaration_private(section[0], section[4]))),
           ))
           state.chain_stmt(stmt_id)
         continue
@@ -1220,7 +1326,7 @@ proc expression_keyword_body (state :var State; keyword_name :string; body_node 
           let is_private  = if is_field: true else: state.declaration_private(name_node)
           let binding_id  = state.ast.add_binding(astTF.Binding(
             name     : some(astTF.Identifier(location: member_loc)),
-            private  : some(is_private),
+            field    : some(is_field),
             mutable  : some(is_mutable),
             runtime  : some(is_runtime),
             dataType : data_type,
@@ -1229,7 +1335,7 @@ proc expression_keyword_body (state :var State; keyword_name :string; body_node 
           ))
           let stmt_id = state.ast.add_statement(astTF.Statement(
             kind     : astTF.sVariable,
-            variable : astTF.StatementVariable(id: binding_id, depth: depth_id),
+            variable : astTF.StatementVariable(id: binding_id, depth: depth_id, private: some(is_private)),
           ))
           state.chain_stmt(stmt_id)
 
@@ -1259,10 +1365,8 @@ proc procedure_build (state :var State; node :PNode) :astTF.Id=
   var name_ident  = none(astTF.Identifier)
   let name_str    = name_node.name()
   if name_str.len > 0: name_ident = some(astTF.Identifier(location: state.name_add(name_str)))
-  var is_private  = none(bool)
   var is_impure   = none(bool)
   if name_ident.isSome:
-    is_private = some(state.declaration_private(name_node, node[4]))
     is_impure  = some(node.kind != nkFuncDef)
 
   var first_argument   = none(astTF.Id)
@@ -1289,7 +1393,6 @@ proc procedure_build (state :var State; node :PNode) :astTF.Id=
         let param_binding = astTF.Binding(
           name     : some(astTF.Identifier(location: param_name_loc)),
           dataType : if is_last_in_group: param_type else: none(astTF.Id),
-          private  : some(true),
           runtime  : some(not is_comptime),
           pragmas  : state.pragmas_binding(param_name_node),
         )
@@ -1332,7 +1435,6 @@ proc procedure_build (state :var State; node :PNode) :astTF.Id=
 
   result = state.ast.add_procedure(astTF.Procedure(
     name       : name_ident,
-    private    : is_private,
     impure     : is_impure,
     arguments  : first_argument,
     returnType : return_type,
@@ -1729,10 +1831,13 @@ proc import_create (state :var State; node :PNode) :seq[astTF.Id]=
         symbol_name = child.symbol_path()
       if symbol_name.len == 0: continue
       let name_loc = state.name_add(symbol_name)
-      var target = none(astTF.Identifier)
+      var target = none(astTF.Id)
       if alias_name.len > 0:
         let alias_loc = state.name_add(alias_name)
-        target = some(astTF.Identifier(location: alias_loc))
+        target = some(state.ast.add_expression(astTF.Expression(
+          kind       : astTF.eIdentifier,
+          identifier : astTF.ExpressionIdentifier(name: astTF.Identifier(location: alias_loc)),
+        )))
       let alias_entry = astTF.Alias(
         name: astTF.Identifier(location: name_loc),
         target: target,
@@ -1755,6 +1860,7 @@ proc import_create (state :var State; node :PNode) :seq[astTF.Id]=
         global: some(is_module),
         symbols: first_symbol,
         pragmas: import_pragmas,
+        private: some(pragma_node != nil and pragma_node.has_private_pragma()),
         depth: depth_id,
       ),
     )
@@ -1816,20 +1922,6 @@ proc import_create (state :var State; node :PNode) :seq[astTF.Id]=
       var import_pragmas = none(astTF.Id)
       if pragma_source != nil:
         import_pragmas = state.pragmas_binding(pragma_source)
-      if alias_name == "_":
-        let private_key = state.ast.add_expression(astTF.Expression(
-          kind: astTF.eIdentifier,
-          identifier: astTF.ExpressionIdentifier(name: astTF.Identifier(location: state.name_add("private"))),
-        ))
-        let private_pragma = state.ast.add_pragma(astTF.Pragma(
-          key: private_key,
-        ))
-        if import_pragmas.isSome:
-          var prev = state.ast.pragm(import_pragmas.get)
-          prev.next = some(private_pragma)
-          state.ast.data.pragmas.get[import_pragmas.get] = prev
-        else:
-          import_pragmas = some(private_pragma)
       let depth_id = some(state.make_depth(child))
       let statement = astTF.Statement(
         kind: astTF.sImport,
@@ -1839,6 +1931,7 @@ proc import_create (state :var State; node :PNode) :seq[astTF.Id]=
           global: global_opt,
           alias: alias_ident,
           pragmas: import_pragmas,
+          private: some(alias_name == "_" or (pragma_source != nil and pragma_source.has_private_pragma())),
           depth: depth_id,
         ),
       )
@@ -1873,7 +1966,6 @@ proc variables_from_vartuple (state :var State; definition :PNode; is_mutable, i
       )))
     let binding_id = state.ast.add_binding(astTF.Binding(
       name    : some(astTF.Identifier(location: state.name_add(name_str))),
-      private : some(if inside_body: true else: state.declaration_private(name_node)),
       mutable : some(is_mutable),
       runtime : some(is_runtime),
       value   : value,
@@ -1883,7 +1975,7 @@ proc variables_from_vartuple (state :var State; definition :PNode; is_mutable, i
       of false : none(astTF.Id)
     result.add state.ast.add_statement(astTF.Statement(
       kind     : astTF.sVariable,
-      variable : astTF.StatementVariable(id: binding_id, depth: depth_id),
+      variable : astTF.StatementVariable(id: binding_id, depth: depth_id, private: some(if inside_body: true else: state.declaration_private(name_node))),
     ))
 
 proc statement_variable (state :var State; node :PNode) =
@@ -1927,7 +2019,6 @@ proc statement_variable (state :var State; node :PNode) =
 
       let binding = astTF.Binding(
         name      : some(identifier),
-        private   : some(is_private),
         mutable   : some(is_mutable),
         runtime   : some(is_runtime),
         dataType  : binding_type,
@@ -1937,7 +2028,7 @@ proc statement_variable (state :var State; node :PNode) =
       let binding_id = state.ast.add_binding(binding)
       let statement  = astTF.Statement(
         kind         : astTF.sVariable,
-        variable     : astTF.StatementVariable(id: binding_id),
+        variable     : astTF.StatementVariable(id: binding_id, private: some(is_private)),
       )
       let statement_id = state.ast.add_statement(statement)
       state.statement_chain(statement_id)
@@ -2148,7 +2239,6 @@ proc statement_body (state :var State; node :PNode; top_level :bool = false) :as
       let depth_id     = some(state.make_depth(name_node))
       let binding_id   = state.ast.add_binding(astTF.Binding(
         name           : some(astTF.Identifier(location: name_loc)),
-        private        : some(if top_level: state.declaration_private(name_node) else: true),
         mutable        : some(is_mutable),
         runtime        : some(is_runtime),
         dataType       : data_type,
@@ -2156,7 +2246,7 @@ proc statement_body (state :var State; node :PNode; top_level :bool = false) :as
         pragmas        : state.pragmas_binding(name_node), ))
       let statement_id = state.ast.add_statement(astTF.Statement(
         kind           : astTF.sVariable,
-        variable       : astTF.StatementVariable(id: binding_id, depth: depth_id),  ))
+        variable       : astTF.StatementVariable(id: binding_id, depth: depth_id, private: some(if top_level: state.declaration_private(name_node) else: true)),  ))
       state.body_chain(statement_id)
 
   proc body_while (state :var State; child :PNode) :astTF.Id=
@@ -2187,7 +2277,7 @@ proc statement_body (state :var State; node :PNode; top_level :bool = false) :as
       kind       : astTF.eAffix,
       affix      : astTF.ExpressionAffix(
         left     : some(left_id),
-        operator : operator_loc,
+        operator : astTF.Operator(name: astTF.Identifier(location: operator_loc)),
         right    : none(astTF.Id),
       ),
     ))
@@ -2272,7 +2362,7 @@ proc statement_body (state :var State; node :PNode; top_level :bool = false) :as
       kind       : astTF.eAffix,
       affix      : astTF.ExpressionAffix(
         left     : some(left_id),
-        operator : assign_loc,
+        operator : astTF.Operator(name: astTF.Identifier(location: assign_loc)),
         right    : some(right_id),  ),  ))
     result = state.ast.add_statement(astTF.Statement(
       kind       : astTF.sExpression,
@@ -2462,7 +2552,7 @@ proc statement_procedure (state :var State; node :PNode) =
   let procedure_id = state.procedure_build(node)
   let statement_id = state.ast.add_statement(astTF.Statement(
     kind      : astTF.sProcedure,
-    procedure : astTF.StatementProcedure(id: procedure_id),
+    procedure : astTF.StatementProcedure(id: procedure_id, private: some(state.declaration_private(node[0], node[4]))),
   ))
   state.statement_chain(statement_id)
 
@@ -2492,21 +2582,21 @@ proc statement_type_object_fields (state :var State; body_node :PNode) :Option[a
       let depth_id         = some(state.make_depth(field_name_node))
       var field_binding    = astTF.Binding(
         name    : some(astTF.Identifier(location: field_name_loc)),
+        field   : some(true),
         runtime : some(true),
         depth   : depth_id,
       )
+      let field_private = state.declaration_private(field_name_node)
       let is_generic = field_name_node.kind == nkPragmaExpr and field_name_node[1].pragma_has("generic")
       if is_generic:
         # A `{.generic.}` field declares behavior, not data. Its value is a lambda that
         # takes the name of the field, so the object emits it as a member procedure.
-        let member_private = state.declaration_private(field_name_node)
         let member_value   = state.expression(field_def[field_def.safeLen - 1])
         let member_kind    = state.ast.expression(member_value).kind
         if member_kind == astTF.eProcedure:
           let member_id = state.ast.expression(member_value).procedure.id
           var member    = state.ast.procedure(member_id)
           member.name    = some(astTF.Identifier(location: field_name_loc))
-          member.private = some(member_private)
           state.ast.data.procedures.get[member_id] = member
         let generic_key_loc = state.name_add("generic")
         let generic_key_id  = state.ast.add_expression(astTF.Expression(
@@ -2515,7 +2605,6 @@ proc statement_type_object_fields (state :var State; body_node :PNode) :Option[a
         ))
         field_binding.pragmas = some(state.ast.add_pragma(astTF.Pragma(key: generic_key_id)))
         field_binding.value   = some(member_value)
-        field_binding.private = some(member_private)
       elif alias_value != nil:
         let alias_key_loc = state.name_add("alias")
         let alias_key_id  = state.ast.add_expression(astTF.Expression(
@@ -2526,19 +2615,20 @@ proc statement_type_object_fields (state :var State; body_node :PNode) :Option[a
         let alias_pragma_id = state.ast.add_pragma(astTF.Pragma(key: alias_key_id, value: some(alias_value_id)))
         field_binding.pragmas = some(alias_pragma_id)
         field_binding.value   = some(alias_value_id)
-        field_binding.private = some(state.declaration_private(field_name_node))
       else:
-        field_binding.private  = some(state.declaration_private(field_name_node))
         field_binding.dataType = if is_last_in_group: field_type else: none(astTF.Id)
         let default_node       = field_def[field_def.safeLen - 1]
         if default_node.kind != nkEmpty:
           field_binding.value = some(state.expression(default_node))
-      let field_id = state.ast.add_binding(field_binding)
+      let field_id = state.ast.add_statement(astTF.Statement(
+        kind     : astTF.sVariable,
+        variable : astTF.StatementVariable(id: state.ast.add_binding(field_binding), depth: depth_id, private: some(field_private)),
+      ))
       if result.isNone: result = some(field_id)
       if previous.isSome:
-        var prev  = state.ast.data.bindings.get[previous.get]
-        prev.next = some(field_id)
-        state.ast.data.bindings.get[previous.get] = prev
+        var prev           = state.ast.statement(previous.get)
+        prev.variable.next = some(field_id)
+        state.ast.data.statements.get[previous.get] = prev
       previous = some(field_id)
   state.scope_pop()
 
@@ -2566,7 +2656,6 @@ proc statement_type_generics (state :var State; generics_node :PNode) :Option[as
         name     : some(astTF.Identifier(location: parameter_loc)),
         dataType : if is_last_in_group: group_type else: none(astTF.Id),
         runtime  : some(not is_comptime),
-        private  : some(true),
       ))
       if result.isNone: result = some(parameter_id)
       if previous.isSome:
@@ -2599,12 +2688,11 @@ proc statement_type_object (
       name         : some(astTF.Identifier(location: name_loc)),
       fields       : first_field,
       link         : link,
-      private      : some(is_private),
       pragmas      : pragmas,
       generics     : generics,  ),  ))
   let statement_id = state.ast.add_statement(astTF.Statement(
     kind           : astTF.sType,
-    `type`         : astTF.StatementType(id: type_id),
+    `type`         : astTF.StatementType(id: type_id, private: some(is_private)),
   ))
   state.statement_chain(statement_id)
 
@@ -2648,23 +2736,33 @@ proc statement_type (state :var State; node :PNode) =
           kind       : astTF.eIdentifier,
           identifier : astTF.ExpressionIdentifier(name: astTF.Identifier(location: alias_key_loc)),
         ))
-        let alias_pragma_id = state.ast.add_pragma(astTF.Pragma(key: alias_key_id, value: some(alias_id)))
+        var alias_next = none(astTF.Id)
+        if state.declaration_private(field_node):
+          let private_key_id = state.ast.add_expression(astTF.Expression(
+            kind       : astTF.eIdentifier,
+            identifier : astTF.ExpressionIdentifier(name: astTF.Identifier(location: state.name_add("private"))),
+          ))
+          alias_next = some(state.ast.add_pragma(astTF.Pragma(key: private_key_id)))
+        let alias_pragma_id = state.ast.add_pragma(astTF.Pragma(key: alias_key_id, value: some(alias_id), next: alias_next))
         let depth_id = some(state.make_depth(field_node))
         let binding_id = state.ast.add_binding(astTF.Binding(
           name     : some(astTF.Identifier(location: value_loc)),
-          private  : some(state.declaration_private(field_node)),
           value    : some(alias_id),
           dataType : none(astTF.Id),
           runtime  : some(true),
           depth    : depth_id,
           pragmas  : some(alias_pragma_id),
         ))
-        if first_value.isNone: first_value = some(binding_id)
+        let alias_statement = state.ast.add_statement(astTF.Statement(
+          kind     : astTF.sVariable,
+          variable : astTF.StatementVariable(id: binding_id, depth: depth_id, private: some(false)),
+        ))
+        if first_value.isNone: first_value = some(alias_statement)
         if previous_value.isSome:
-          var prev = state.ast.binding(previous_value.get)
-          prev.next = some(binding_id)
-          state.ast.data.bindings.get[previous_value.get] = prev
-        previous_value = some(binding_id)
+          var prev           = state.ast.statement(previous_value.get)
+          prev.variable.next = some(alias_statement)
+          state.ast.data.statements.get[previous_value.get] = prev
+        previous_value = some(alias_statement)
         continue
       var value_name :string
       var value_expr = none(astTF.Id)
@@ -2680,45 +2778,49 @@ proc statement_type (state :var State; node :PNode) =
         name    : some(astTF.Identifier(location: value_loc)),
         value   : value_expr,
         runtime : some(true),
+        field   : some(true),
         depth   : depth_id,
       ))
+      let value_statement = state.ast.add_statement(astTF.Statement(
+        kind     : astTF.sVariable,
+        variable : astTF.StatementVariable(id: binding_id, depth: depth_id, private: some(false)),
+      ))
       if first_value.isNone:
-        first_value = some(binding_id)
+        first_value = some(value_statement)
       if previous_value.isSome:
-        var prev = state.ast.binding(previous_value.get)
-        prev.next = some(binding_id)
-        state.ast.data.bindings.get[previous_value.get] = prev
-      previous_value = some(binding_id)
+        var prev           = state.ast.statement(previous_value.get)
+        prev.variable.next = some(value_statement)
+        state.ast.data.statements.get[previous_value.get] = prev
+      previous_value = some(value_statement)
     state.scope_pop()
     let type_id = state.ast.add_type(astTF.Type(
-      kind: astTF.tEnumeration,
-      enumeration: astTF.TypeEnum(
-        name: some(astTF.Identifier(location: name_loc)),
-        values: first_value,
-        backing: backing,
-        private: some(is_private),
+      kind     : astTF.tObject,
+      `object` : astTF.TypeObject(
+        name    : some(astTF.Identifier(location: name_loc)),
+        keyword : some(astTF.Identifier(location: state.name_add("enum"))),
+        fields  : first_value,
+        tag     : backing,
       ),
     ))
     let statement_id = state.ast.add_statement(astTF.Statement(
       kind: astTF.sType,
-      `type`: astTF.StatementType(id: type_id),
+      `type`: astTF.StatementType(id: type_id, private: some(is_private)),
     ))
     state.statement_chain(statement_id)
   elif body_node.kind == nkProcTy:
     let type_id = state.procedure_type(body_node,
       name = some(astTF.Identifier(location: name_loc)),
-      private = some(is_private),
     )
     let statement_id = state.ast.add_statement(astTF.Statement(
       kind: astTF.sType,
-      `type`: astTF.StatementType(id: type_id),
+      `type`: astTF.StatementType(id: type_id, private: some(is_private)),
     ))
     state.statement_chain(statement_id)
   elif body_node.kind == nkPtrTy and body_node[0].kind == nkProcTy:
     let proc_type_id = state.procedure_type(body_node[0])
     let ptr_type_id = state.ast.add_type(astTF.Type(
       kind  : astTF.tPtr,
-      `ptr` : astTF.TypePtr(target: proc_type_id),
+      `ptr` : astTF.TypePtr(target: state.expression_type(proc_type_id)),
     ))
     let alias_type_id = state.ast.add_type(astTF.Type(
       kind  : astTF.tAlias,
@@ -2728,12 +2830,11 @@ proc statement_type (state :var State; node :PNode) =
           kind   : astTF.eType,
           `type` : astTF.ExpressionType(id: ptr_type_id),
         )),
-        private : some(is_private),
       ),
     ))
     let statement_id = state.ast.add_statement(astTF.Statement(
       kind   : astTF.sType,
-      `type` : astTF.StatementType(id: alias_type_id),
+      `type` : astTF.StatementType(id: alias_type_id, private: some(is_private)),
     ))
     state.statement_chain(statement_id)
   else:
@@ -2743,12 +2844,11 @@ proc statement_type (state :var State; node :PNode) =
       alias: astTF.TypeAlias(
         name: some(astTF.Identifier(location: name_loc)),
         target: target_id,
-        private: some(is_private),
       ),
     ))
     let statement_id = state.ast.add_statement(astTF.Statement(
       kind   : astTF.sType,
-      `type` : astTF.StatementType(id: type_id),
+      `type` : astTF.StatementType(id: type_id, private: some(is_private)),
     ))
     state.statement_chain(statement_id)
 
@@ -2899,7 +2999,7 @@ proc statement_describe (state :var State; node :PNode) :void=
     kind              : astTF.eAffix,
     affix             : astTF.ExpressionAffix(
       left            : some(t_id),
-      operator        : dot_loc,
+      operator        : astTF.Operator(name: astTF.Identifier(location: dot_loc)),
       right           : some(describe_id),),))
   let desc_loc        = state.name_add(desc_str)
   let desc_lit_id     = state.ast.add_expression(astTF.Expression(
@@ -2917,13 +3017,12 @@ proc statement_describe (state :var State; node :PNode) :void=
       arguments       : some(desc_bind_id),),))
   let binding_id      = state.ast.add_binding(astTF.Binding(
     name              : some(astTF.Identifier(location: var_name_loc)),
-    private           : some(false),
     mutable           : some(true),
     runtime           : some(true),
     value             : some(call_id),))
   let var_stmt_id     = state.ast.add_statement(astTF.Statement(
     kind              : astTF.sVariable,
-    variable          : astTF.StatementVariable(id: binding_id),))
+    variable          : astTF.StatementVariable(id: binding_id, private: some(false)),))
   state.statement_chain(var_stmt_id)
 
   # test Name { Name.begin(); defer Name.end(); ...body... }
@@ -2946,7 +3045,7 @@ proc statement_describe (state :var State; node :PNode) :void=
     kind              : astTF.eAffix,
     affix             : astTF.ExpressionAffix(
       left            : some(begin_name_id),
-      operator        : begin_dot_loc,
+      operator        : astTF.Operator(name: astTF.Identifier(location: begin_dot_loc)),
       right           : some(begin_fn_id),),))
   let begin_call_id   = state.ast.add_expression(astTF.Expression(
     kind              : astTF.eCall,
@@ -2972,7 +3071,7 @@ proc statement_describe (state :var State; node :PNode) :void=
     kind              : astTF.eAffix,
     affix             : astTF.ExpressionAffix(
       left            : some(end_name_id),
-      operator        : end_dot_loc,
+      operator        : astTF.Operator(name: astTF.Identifier(location: end_dot_loc)),
       right           : some(end_fn_id),),))
   let end_call_id     = state.ast.add_expression(astTF.Expression(
     kind              : astTF.eCall,
@@ -3069,7 +3168,7 @@ proc statement_namespace (state :var State; node :PNode) =
           let depth_id = some(state.make_depth(section))
           let stmt_id = state.ast.add_statement(astTF.Statement(
             kind: astTF.sProcedure,
-            procedure: astTF.StatementProcedure(id: procedure_id, depth: depth_id),
+            procedure: astTF.StatementProcedure(id: procedure_id, depth: depth_id, private: some(state.declaration_private(section[0], section[4]))),
           ))
           state.chain_stmt(stmt_id)
         continue
@@ -3124,7 +3223,6 @@ proc statement_namespace (state :var State; node :PNode) =
           let depth_id = some(state.make_depth(def_name_node))
           let binding_id = state.ast.add_binding(astTF.Binding(
             name     : some(astTF.Identifier(location: member_loc)),
-            private  : some(state.declaration_private(def_name_node)),
             mutable  : some(is_mutable),
             runtime  : some(is_runtime),
             dataType : data_type,
@@ -3133,7 +3231,7 @@ proc statement_namespace (state :var State; node :PNode) =
           ))
           let stmt_id = state.ast.add_statement(astTF.Statement(
             kind     : astTF.sVariable,
-            variable : astTF.StatementVariable(id: binding_id, depth: depth_id),
+            variable : astTF.StatementVariable(id: binding_id, depth: depth_id, private: some(state.declaration_private(def_name_node))),
           ))
           state.chain_stmt(stmt_id)
 
@@ -3154,14 +3252,13 @@ proc statement_namespace (state :var State; node :PNode) =
   let depth_id   = some(state.make_depth(node))
   let binding_id = state.ast.add_binding(astTF.Binding(
     name    : some(astTF.Identifier(location: name_loc)),
-    private : some(is_private),
     runtime : some(true),
     value   : some(struct_id),
     pragmas : state.pragmas_binding(name_node)
   ))
   let statement_id = state.ast.add_statement(astTF.Statement(
     kind     : astTF.sVariable,
-    variable : astTF.StatementVariable(id: binding_id, depth: depth_id),
+    variable : astTF.StatementVariable(id: binding_id, depth: depth_id, private: some(is_private)),
   ))
   state.statement_chain(statement_id)
 
@@ -3214,9 +3311,10 @@ proc convert *(
     target : Language = Language.Nim;
     typed  : bool     = true;
     path   : string   = "input.nim";
+    ast    : astTF.Ast = astTF.Ast(root: 0, data: astTF.AstData(modules: @[]));
   ) :astTF.Ast=
   var state = State(
-    ast           : astTF.Ast(root: 0, data: astTF.AstData(modules: @[])),
+    ast           : ast,
     source        : "",
     previous_stmt : none(astTF.Id),
     target        : target,

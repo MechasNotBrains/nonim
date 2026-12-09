@@ -34,7 +34,6 @@ export astTF.Procedure
 export astTF.TypeKind
 export astTF.TypePrimitive
 export astTF.TypeAlias
-export astTF.TypeEnum
 export astTF.TypeObject
 export astTF.Type
 export astTF.Procedure
@@ -52,6 +51,7 @@ export astTF.StatementKind
 export astTF.Statement
 export astTF.Comment
 export astTF.Alias
+export astTF.Operator
 export astTF.ExpressionAffix
 export astTF.ExpressionCall
 export astTF.ExpressionConditional

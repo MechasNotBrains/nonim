@@ -118,9 +118,9 @@ func source *(
   ) :string=
   result = ""
   if synthetic and atf.data.synthetic.isSome():
-    result = atf.data.synthetic.get()[location.start..<location.`end`]
-  elif atf.data.modules[module].source.len >= location.`end`.int:
-    result = atf.data.modules[module].source[location.start..<location.`end`]
+    result = atf.data.synthetic.get()[location.start..<location.`end`+1]
+  elif atf.data.modules[module].source.len.uint64 >= location.`end`+1:
+    result = atf.data.modules[module].source[location.start..<location.`end`+1]
 #___________________
 func source *(
     atf    : astTF.astTF;
@@ -164,22 +164,6 @@ func pragma_has *(
 #_______________________________________
 # @section Visibility Markers
 #_____________________________
-func type_private *(
-    ast : astTF.astTF;
-    id  : astTF.Id;
-  ) :bool=
-  let T = ast.typ(id)
-  result = case T.kind
-    of tObject      : T.`object`.private.get(false)
-    of tEnumeration : T.enumeration.private.get(false)
-    of tAlias       : T.alias.private.get(false)
-    # TODO: The spec makes no sense for private/public marking of type declarations
-    of tPrimitive   : false
-    of tArray       : false
-    of tPtr         : false
-    of tProcedure   : false
-    of tRange       : false
-#___________________
 func statement_private *(
     ast    : astTF.astTF;
     module : astTF.Id;
@@ -187,12 +171,11 @@ func statement_private *(
   ) :bool=
   let S = ast.statement(id)
   result = case S.kind
-    of astTF.sType      : ast.type_private(S.`type`.id)
-    of astTF.sVariable  : ast.binding(S.variable.id).private.get(false)
-    of astTF.sProcedure : ast.procedure(S.procedure.id).private.get(false)
-    of astTF.sImport    : ast.pragma_has(module, S.`import`.pragmas, @["private"])
-    # TODO: The spec makes no sense for private/public marking of statements
-    of astTF.sAlias     : false
+    of astTF.sType      : S.`type`.private.get(false)
+    of astTF.sVariable  : S.variable.private.get(false)
+    of astTF.sProcedure : S.procedure.private.get(false)
+    of astTF.sImport    : S.`import`.private.get(false)
+    of astTF.sAlias     : S.alias.private.get(false)
     of astTF.sPragma,
        astTF.sBranch,
        astTF.sPassthrough,
@@ -210,13 +193,21 @@ func type_name *(
   let T = ast.typ(id)
   result = case T.kind
     of tObject      : T.`object`.name
-    of tEnumeration : T.enumeration.name
     of tAlias       : T.alias.name
     of tPrimitive   : some(T.primitive.name)
     of tArray       : T.array.name
     of tPtr         : T.`ptr`.name
     of tRange       : T.range.name
     of tProcedure   : ast.procedure(T.procedure.id).name
+
+func type_object_enum *(
+    ast    : astTF.astTF;
+    module : astTF.Id;
+    id     : astTF.Id;
+  ) :bool=
+  let T = ast.typ(id)
+  if T.kind != tObject or T.`object`.keyword.isNone: return false
+  result = ast.source(module, T.`object`.keyword.get) == "enum"
 
 func type_generics *(
     ast : astTF.astTF;
@@ -228,7 +219,6 @@ func type_generics *(
     of tObject      : T.`object`.generics
     of tAlias       : T.alias.generics
     of tProcedure   : ast.procedure(T.procedure.id).generics
-    of tEnumeration : none(astTF.Id)
     of tPrimitive   : none(astTF.Id)
     of tArray       : none(astTF.Id)
     of tPtr         : none(astTF.Id)
