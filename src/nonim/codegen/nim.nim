@@ -266,6 +266,25 @@ func expression_array *(
     if current.isSome: Out.string(module, ", ", target)
   Out.string(module, "]", target)
 #___________________
+func expression_object *(
+    ast     : astTF.Ast;
+    module  : astTF.Id;
+    id      : astTF.Id;
+    target  : output.Target;
+    Out     : var Output;
+  ) :void=
+  var current = some(ast.expression(id).`object`.fields)
+  Out.string(module, "(", target)
+  while current.isSome:
+    let field = ast.binding(current.get)
+    if field.name.isSome:
+      ast.identifier(module, field.name.get, target, Out)
+      Out.string(module, ": ", target)
+    if field.value.isSome: ast.expression(module, field.value.get, target, Out)
+    current = field.next
+    if current.isSome: Out.string(module, ", ", target)
+  Out.string(module, ")", target)
+#___________________
 func expression *(
     ast     : astTF.Ast;
     module  : astTF.Id;
@@ -287,6 +306,7 @@ func expression *(
   of astTF.eType       : ast.`type`(module, E.`type`.id, target, Out)
   of astTF.eIndexed    : ast.expression_indexed(module, id, target, Out)
   of astTF.eArray      : ast.expression_array(module, id, target, Out)
+  of astTF.eObject     : ast.expression_object(module, id, target, Out)
   of astTF.eKeyword    : ast.expression_keyword(module, id, target, Out)
   else                 : raise newException(Defect, "unreachable: " & $E.kind)
 

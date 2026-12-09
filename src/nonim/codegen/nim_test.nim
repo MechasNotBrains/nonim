@@ -10,6 +10,7 @@ import ./test/expression_literal
 import ./test/expression_affix
 import ./test/expression_group
 import ./test/expression_array
+import ./test/expression_object
 import ./test/expression_call
 import ./test/expression_keyword
 import ./test/pragma
@@ -158,6 +159,18 @@ describe "nonim.codegen.nim | Expression.array Cases":
   it "must generate an array expression with its elements", proc()=
     const Expected = partial("expression_array_literal.nim")
     var test_case = expression_array.literal_values()
+    var Out = Output.create()
+    test_case.ast.expression(test_case.module, test_case.id, Target.definition, Out)
+    Out.modules[test_case.module].definitions.eq_str(Expected)
+
+
+#_______________________________________
+# @section Object Expressions
+#_____________________________
+describe "nonim.codegen.nim | Expression.object Cases":
+  it "must generate an object expression without a type as a named tuple constructor", proc()=
+    const Expected = partial("expression_object_fields.nim")
+    var test_case = expression_object.named_fields()
     var Out = Output.create()
     test_case.ast.expression(test_case.module, test_case.id, Target.definition, Out)
     Out.modules[test_case.module].definitions.eq_str(Expected)
