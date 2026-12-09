@@ -2,8 +2,9 @@
 #  nonim  |  Copyright (C) Ivan Mar (sOkam!)  |  MPL-2.0  :
 #:_________________________________________________________
 # @deps std
-from std/os import splitFile, createDir, `/`
+from std/os import splitFile, createDir, `/`, absolutePath, normalizedPath, parentDir
 from std/options import some, isNone, get
+from std/sets import HashSet, initHashSet, containsOrIncl
 from std/strutils import toLowerAscii
 # @deps nonim
 import ../cli
@@ -15,6 +16,7 @@ import ../codegen/zig
 import ../codegen/nim
 import ../codegen/output
 import ./preprocess
+import ./includes
 
 
 proc language_name (language :Language) :string= ($language).toLowerAscii()
@@ -36,12 +38,38 @@ proc backend_language (backend :Backend) :string=
   return Language.Nim.language_name()
 
 
-proc atf *(options :Options) :astTF.Ast=
+proc imports_local *(ast :astTF.Ast; module :astTF.Id; first :int) :seq[system.string]=
+  if ast.data.statements.isNone: return
+  for index in first ..< ast.data.statements.get.len:
+    let statement = ast.data.statements.get[index]
+    if statement.kind != astTF.sImport: continue
+    if statement.`import`.global.get(false): continue
+    result.add ast.source(module, statement.`import`.path, synthetic=false)
+
+
+proc module_add *(ast :var astTF.Ast; options :Options; seen :var HashSet[system.string]) =
+  if seen.containsOrIncl(options.input.absolutePath().normalizedPath()): return
   let backend = options.input.backend()
   let source  = preprocess.processIncludes(readFile(options.input), options.input)
   let root    = Untyped.compile(source, options.input)
-  result = root.convert(backend.backend_convert(), typed=false, options.module_path())
-  result.metadata = some(astTF.Metadata(language: some(backend.backend_language())))
+  let module  = astTF.Id(ast.data.modules.len)
+  let first   = ast.data.statements.get(@[]).len
+  ast = root.convert(backend.backend_convert(), typed=false, options.module_path(), ast)
+  for path in ast.imports_local(module, first):
+    let resolved = includes.resolveFile(path, options.input.parentDir(), includes.sourceExtensions)
+    if resolved.len == 0: continue
+    var imported = options
+    imported.input = resolved.normalizedPath()
+    ast.module_add(imported, seen)
+
+
+proc atf *(options :Options) :astTF.Ast=
+  var rooted = options
+  if rooted.dir.src.len == 0: rooted.dir.src = options.input.absolutePath().parentDir()
+  var seen = initHashSet[system.string]()
+  result = astTF.Ast(root: 0, data: astTF.AstData(modules: @[]))
+  result.module_add(rooted, seen)
+  result.metadata = some(astTF.Metadata(language: some(options.input.backend().backend_language())))
 
 
 proc extension *(language :string) :string=
