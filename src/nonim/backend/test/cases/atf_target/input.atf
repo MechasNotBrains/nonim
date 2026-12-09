@@ -8,10 +8,10 @@
       { "indent": 1 }
     ],
     "expressions": [
-      { "keyword": { "keyword": { "location": { "start": 6, "end": 12 } } } }
+      { "keyword": { "keyword": { "location": { "start": 6, "end": 11 } } } }
     ],
     "procedures": [
-      { "name": { "location": { "start": 0, "end": 5 } }, "body": 0, "private": false }
+      { "name": { "location": { "start": 0, "end": 4 } }, "body": 0, "private": false }
     ],
     "statements": [
       { "expression": { "id": 0, "depth": 0 } },

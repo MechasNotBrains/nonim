@@ -1,0 +1,8 @@
+var binary :int= a->b + c->d
+var compare :int= a->b <= c->d and e->f
+var chain :int= a->b->c
+var suffix :int= a->b.c[0].d(e)
+var prefix :int= -a->b
+var quoted :int= a->`end` * 2
+var logic :int= a == 1 || b == 2 && c <= d
+var hex :int= 0x7FFFFFFF

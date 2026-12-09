@@ -90,6 +90,18 @@ describe "nonim.nim | Literals":
     let result = generate_nim(case_input("literal_float"))
     result.eq case_expected("literal_float")
 
+  it "must generate a negative hexadecimal integer literal", proc() =
+    let result = generate_nim(case_input("literal_integer_hexadecimal_negative"))
+    result.eq case_expected("literal_integer_hexadecimal_negative")
+
+  it "must generate an unsigned hexadecimal integer literal that has its top bit set", proc() =
+    let result = generate_nim(case_input("literal_integer_hexadecimal_unsigned"))
+    result.eq case_expected("literal_integer_hexadecimal_unsigned")
+
+  it "must generate an unsigned decimal integer literal that has its top bit set", proc() =
+    let result = generate_nim(case_input("literal_integer_decimal_unsigned"))
+    result.eq case_expected("literal_integer_decimal_unsigned")
+
   it "must generate string literal", proc() =
     let result = generate_nim(case_input("literal_string"))
     result.eq case_expected("literal_string")

@@ -144,6 +144,21 @@ describe "nonim.minc | Literals":
     result.eq case_expected_c("literal_float")
     generate_h(case_input("literal_float")).eq case_expected_h("literal_float")
 
+  it "must generate a negative hexadecimal integer literal", proc() =
+    let result = generate_c(case_input("literal_integer_hexadecimal_negative"))
+    result.eq case_expected_c("literal_integer_hexadecimal_negative")
+    generate_h(case_input("literal_integer_hexadecimal_negative")).eq case_expected_h("literal_integer_hexadecimal_negative")
+
+  it "must generate an unsigned hexadecimal integer literal that has its top bit set", proc() =
+    let result = generate_c(case_input("literal_integer_hexadecimal_unsigned"))
+    result.eq case_expected_c("literal_integer_hexadecimal_unsigned")
+    generate_h(case_input("literal_integer_hexadecimal_unsigned")).eq case_expected_h("literal_integer_hexadecimal_unsigned")
+
+  it "must generate an unsigned decimal integer literal that has its top bit set", proc() =
+    let result = generate_c(case_input("literal_integer_decimal_unsigned"))
+    result.eq case_expected_c("literal_integer_decimal_unsigned")
+    generate_h(case_input("literal_integer_decimal_unsigned")).eq case_expected_h("literal_integer_decimal_unsigned")
+
   it "must generate string literal", proc() =
     let result = generate_c(case_input("literal_string"))
     result.eq case_expected_c("literal_string")
@@ -153,6 +168,16 @@ describe "nonim.minc | Literals":
     let result = generate_c(case_input("literal_char"))
     result.eq case_expected_c("literal_char")
     generate_h(case_input("literal_char")).eq case_expected_h("literal_char")
+
+  it "must generate an empty string literal", proc() =
+    let result = generate_c(case_input("literal_string_empty"))
+    result.eq case_expected_c("literal_string_empty")
+    generate_h(case_input("literal_string_empty")).eq case_expected_h("literal_string_empty")
+
+  it "must generate an escaped single quote char literal", proc() =
+    let result = generate_c(case_input("literal_char_quote"))
+    result.eq case_expected_c("literal_char_quote")
+    generate_h(case_input("literal_char_quote")).eq case_expected_h("literal_char_quote")
 
   it "must generate concatenated lines from raw triple-quoted string", proc() =
     let result = generate_c(case_input("literal_string_raw"))

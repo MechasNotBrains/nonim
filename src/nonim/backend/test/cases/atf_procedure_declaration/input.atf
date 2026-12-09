@@ -6,16 +6,16 @@
       { "path": "greet", "source": "greet value int", "body": 0 }
     ],
     "types": [
-      { "primitive": { "name": { "location": { "start": 12, "end": 15 } } } }
+      { "primitive": { "name": { "location": { "start": 12, "end": 14 } } } }
     ],
     "expressions": [
       { "type": { "id": 0 } }
     ],
     "bindings": [
-      { "name": { "location": { "start": 6, "end": 11 } }, "dataType": 0, "runtime": true }
+      { "name": { "location": { "start": 6, "end": 10 } }, "dataType": 0, "runtime": true }
     ],
     "procedures": [
-      { "name": { "location": { "start": 0, "end": 5 } }, "arguments": 0, "private": false }
+      { "name": { "location": { "start": 0, "end": 4 } }, "arguments": 0, "private": false }
     ],
     "statements": [
       { "procedure": { "id": 0 } }
