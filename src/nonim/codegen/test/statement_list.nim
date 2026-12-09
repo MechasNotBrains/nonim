@@ -14,20 +14,20 @@ proc type_then_proc *() :TestData=
   const input_type = "int"
   const input_source = input_name1 & input_target & input_proc & input_arg & input_type & "567890Z"
   result = create(input_source)
-  let name1_loc = astTF.Location(start: 0, `end`: input_name1.len)
-  let target_loc = astTF.Location(start: name1_loc.`end`, `end`: name1_loc.`end` + input_target.len)
+  let name1_loc = astTF.Location(start: 0, `end`: input_name1.len - 1)
+  let target_loc = astTF.Location(start: name1_loc.`end` + 1, `end`: name1_loc.`end` + input_target.len)
   let target_type_id = result.ast.add_type(astTF.Type(kind: astTF.tPrimitive, primitive: astTF.TypePrimitive(name: astTF.Identifier(location: target_loc))))
   let target_expr_id = result.ast.add_expression(astTF.Expression(kind: astTF.eType, `type`: astTF.ExpressionType(id: target_type_id)))
   let alias_type_id = result.ast.add_type(astTF.Type(kind: astTF.tAlias, alias: astTF.TypeAlias(
     name: some(astTF.Identifier(location: name1_loc)),
     target: target_expr_id,
   )))
-  let proc_loc = astTF.Location(start: target_loc.`end`, `end`: target_loc.`end` + input_proc.len)
-  let arg_loc = astTF.Location(start: proc_loc.`end`, `end`: proc_loc.`end` + input_arg.len)
-  let argT_loc = astTF.Location(start: arg_loc.`end`, `end`: arg_loc.`end` + input_type.len)
+  let proc_loc = astTF.Location(start: target_loc.`end` + 1, `end`: target_loc.`end` + input_proc.len)
+  let arg_loc = astTF.Location(start: proc_loc.`end` + 1, `end`: proc_loc.`end` + input_arg.len)
+  let argT_loc = astTF.Location(start: arg_loc.`end` + 1, `end`: arg_loc.`end` + input_type.len)
   let argT_id = result.ast.add_type(astTF.Type(kind: astTF.tPrimitive, primitive: astTF.TypePrimitive(name: astTF.Identifier(location: argT_loc))))
   let argT_expr = result.ast.add_expression_type(argT_id)
-  let arg_id = result.ast.add_binding(astTF.Binding(name: some(astTF.Identifier(location: arg_loc)), dataType: some(argT_expr), private: some(true)))
+  let arg_id = result.ast.add_binding(astTF.Binding(name: some(astTF.Identifier(location: arg_loc)), dataType: some(argT_expr)))
   let proc_id = result.ast.add_procedure(astTF.Procedure(name: some(astTF.Identifier(location: proc_loc)), arguments: some(arg_id), returnType: some(argT_expr), impure: some(true)))
   let statement2_id = result.ast.add_statement(astTF.Statement(kind: astTF.sProcedure, procedure: astTF.StatementProcedure(id: proc_id)))
   result.id = result.ast.add_statement(astTF.Statement(kind: astTF.sType, `type`: astTF.StatementType(id: alias_type_id, next: some(statement2_id))))
@@ -42,23 +42,24 @@ proc type_block *() :TestData=
   const input_type = "int"
   const input_source = input_name1 & input_target & input_name2 & input_field & input_type & "567890Z"
   result = create(input_source)
-  let name1_loc = astTF.Location(start: 0, `end`: input_name1.len)
-  let target_loc = astTF.Location(start: name1_loc.`end`, `end`: name1_loc.`end` + input_target.len)
+  let name1_loc = astTF.Location(start: 0, `end`: input_name1.len - 1)
+  let target_loc = astTF.Location(start: name1_loc.`end` + 1, `end`: name1_loc.`end` + input_target.len)
   let target_type_id = result.ast.add_type(astTF.Type(kind: astTF.tPrimitive, primitive: astTF.TypePrimitive(name: astTF.Identifier(location: target_loc))))
   let target_expr_id = result.ast.add_expression(astTF.Expression(kind: astTF.eType, `type`: astTF.ExpressionType(id: target_type_id)))
   let alias_type_id = result.ast.add_type(astTF.Type(kind: astTF.tAlias, alias: astTF.TypeAlias(
     name: some(astTF.Identifier(location: name1_loc)),
     target: target_expr_id,
   )))
-  let name2_loc = astTF.Location(start: target_loc.`end`, `end`: target_loc.`end` + input_name2.len)
-  let field_loc = astTF.Location(start: name2_loc.`end`, `end`: name2_loc.`end` + input_field.len)
-  let fieldT_loc = astTF.Location(start: field_loc.`end`, `end`: field_loc.`end` + input_type.len)
+  let name2_loc = astTF.Location(start: target_loc.`end` + 1, `end`: target_loc.`end` + input_name2.len)
+  let field_loc = astTF.Location(start: name2_loc.`end` + 1, `end`: name2_loc.`end` + input_field.len)
+  let fieldT_loc = astTF.Location(start: field_loc.`end` + 1, `end`: field_loc.`end` + input_type.len)
   let fieldT_id = result.ast.add_type(astTF.Type(kind: astTF.tPrimitive, primitive: astTF.TypePrimitive(name: astTF.Identifier(location: fieldT_loc))))
   let fieldT_expr = result.ast.add_expression_type(fieldT_id)
-  let field_id = result.ast.add_binding(astTF.Binding(name: some(astTF.Identifier(location: field_loc)), dataType: some(fieldT_expr)))
+  let field_id = result.ast.add_binding(astTF.Binding(name: some(astTF.Identifier(location: field_loc)), dataType: some(fieldT_expr), field: some(true)))
+  let field_stmt = result.ast.add_statement(astTF.Statement(kind: astTF.sVariable, variable: astTF.StatementVariable(id: field_id)))
   let obj_type_id = result.ast.add_type(astTF.Type(kind: astTF.tObject, `object`: astTF.TypeObject(
     name: some(astTF.Identifier(location: name2_loc)),
-    fields: some(field_id),
+    fields: some(field_stmt),
   )))
   let statement2_id = result.ast.add_statement(astTF.Statement(kind: astTF.sType, `type`: astTF.StatementType(id: obj_type_id)))
   result.id = result.ast.add_statement(astTF.Statement(kind: astTF.sType, `type`: astTF.StatementType(id: alias_type_id, next: some(statement2_id))))
@@ -73,11 +74,11 @@ proc variable_different_keywords *() :TestData=
   const input_val2 = "2"
   const input_source = input_name1 & input_name2 & input_type & input_val1 & input_val2 & "567890Z"
   result = create(input_source)
-  let name1_loc = astTF.Location(start: 0, `end`: input_name1.len)
-  let name2_loc = astTF.Location(start: name1_loc.`end`, `end`: name1_loc.`end` + input_name2.len)
-  let type_loc = astTF.Location(start: name2_loc.`end`, `end`: name2_loc.`end` + input_type.len)
-  let val1_loc = astTF.Location(start: type_loc.`end`, `end`: type_loc.`end` + input_val1.len)
-  let val2_loc = astTF.Location(start: val1_loc.`end`, `end`: val1_loc.`end` + input_val2.len)
+  let name1_loc = astTF.Location(start: 0, `end`: input_name1.len - 1)
+  let name2_loc = astTF.Location(start: name1_loc.`end` + 1, `end`: name1_loc.`end` + input_name2.len)
+  let type_loc = astTF.Location(start: name2_loc.`end` + 1, `end`: name2_loc.`end` + input_type.len)
+  let val1_loc = astTF.Location(start: type_loc.`end` + 1, `end`: type_loc.`end` + input_val1.len)
+  let val2_loc = astTF.Location(start: val1_loc.`end` + 1, `end`: val1_loc.`end` + input_val2.len)
   let type_id = result.ast.add_type(astTF.Type(kind: astTF.tPrimitive, primitive: astTF.TypePrimitive(name: astTF.Identifier(location: type_loc))))
   let type_expr = result.ast.add_expression_type(type_id)
   let val1_id = result.ast.add_expression(astTF.Expression(kind: astTF.eLiteral, literal: astTF.ExpressionLiteral(kind: astTF.LiteralKind.integer, value: val1_loc)))
@@ -113,7 +114,7 @@ proc mixed_chain *() :TestData=
   template loc(input :static system.string) :astTF.Location=
     let start = pos
     pos += input.len.uint64
-    astTF.Location(start: start, `end`: pos)
+    astTF.Location(start: start, `end`: pos - 1)
   let loc_a = loc(input_a)
   let loc_b = loc(input_b)
   let loc_c = loc(input_c)

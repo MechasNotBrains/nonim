@@ -13,7 +13,7 @@ import ./base
 # @section Helpers
 #_____________________________
 func source (ast :astTF.Ast; module :astTF.Id; location :astTF.Location) :string=
-  ast.data.modules[module].source[location.start ..< location.`end`]
+  ast.data.modules[module].source[location.start ..< location.`end`+1]
 
 
 const Tab = "  "
@@ -95,7 +95,7 @@ func expression_affix_cast (ast :astTF.Ast; module :astTF.Id; id :astTF.Id; targ
 
 func expression_affix (ast :astTF.Ast; module :astTF.Id; id :astTF.Id; target :output.Target; Out :var Output) :void=
   let expression = ast.data.expressions.get[id]
-  let operator = ast.source(module, expression.affix.operator)
+  let operator = ast.source(module, expression.affix.operator.name)
   if expression.affix.left.isSome and operator in ["as", "@"]:
     ast.expression_affix_cast(module, id, target, Out)
     return
@@ -103,7 +103,7 @@ func expression_affix (ast :astTF.Ast; module :astTF.Id; id :astTF.Id; target :o
   if expression.affix.left.isSome:
     ast.expression(module, expression.affix.left.get, target, Out)
     Out.string(module, " ", target)
-  Out.string(module, translate_operator(ast.source(module, expression.affix.operator)), target)
+  Out.string(module, translate_operator(ast.source(module, expression.affix.operator.name)), target)
   if not is_prefix: Out.string(module, " ", target)
   if expression.affix.right.isSome:
     ast.expression(module, expression.affix.right.get, target, Out)
@@ -202,7 +202,7 @@ func expression_loop_header_for (ast :astTF.Ast; module :astTF.Id; id :astTF.Id;
   let range  = ast.data.expressions.get[expr.loop.condition.get]
   assert range.kind == astTF.eAffix, "codegen.C: for loops only support ranges"
   let sentry = ast.data.statements.get[expr.loop.sentry.get].expression.id
-  let comparison = if ast.source(module, range.affix.operator) == "..<": " < " else: " <= "
+  let comparison = if ast.source(module, range.affix.operator.name) == "..<": " < " else: " <= "
   Out.string(module, "for (size_t ", output.Target.definition)
   ast.expression(module, sentry, output.Target.definition, Out)
   Out.string(module, " = ", output.Target.definition)
@@ -301,15 +301,15 @@ func statement_targets (ast :astTF.Ast; id :astTF.Id) :set[output.Target]=
   of astTF.sImport, astTF.sPragma:
     return {output.Target.declaration}
   of astTF.sType:
-    if ast.type_private(statement.`type`.id): return {output.Target.definition}
+    if statement.`type`.private.get(false): return {output.Target.definition}
     return {output.Target.declaration}
   of astTF.sProcedure:
     let procedure = ast.data.procedures.get[statement.procedure.id]
-    if procedure.private.get(true): return {output.Target.definition}
+    if statement.procedure.private.get(true): return {output.Target.definition}
     if procedure.body.isNone: return {output.Target.declaration}
     return {output.Target.declaration, output.Target.definition}
   of astTF.sVariable:
-    if ast.data.bindings.get[statement.variable.id].private.get(true): return {output.Target.definition}
+    if statement.variable.private.get(true): return {output.Target.definition}
     return {output.Target.declaration, output.Target.definition}
   of astTF.sExpression:
     if ast.expression_conditional_comptime_top(statement.expression.id): return ast.expression_conditional_targets(statement.expression.id)
@@ -552,10 +552,11 @@ func type_alias (ast :astTF.Ast; module :astTF.Id; id :astTF.Id; is_const :bool;
   ast.type_name(module, some(typ.target), is_const, name)
 
 func type_pointer (ast :astTF.Ast; module :astTF.Id; id :astTF.Id; is_const :bool; name :string) :string=
-  let typ = ast.data.types.get[id].`ptr`
-  if ast.data.types.get[typ.target].kind == astTF.tProcedure:
-    return ast.Type(module, typ.target, false, "*" & name)
-  ast.Type(module, typ.target, not typ.mutable.get(false), "*" & type_const(is_const) & type_spacing(name))
+  let typ    = ast.data.types.get[id].`ptr`
+  let target = ast.data.expressions.get[typ.target].`type`.id
+  if ast.data.types.get[target].kind == astTF.tProcedure:
+    return ast.Type(module, target, false, "*" & name)
+  ast.Type(module, target, not typ.mutable.get(false), "*" & type_const(is_const) & type_spacing(name))
 
 func type_array (ast :astTF.Ast; module :astTF.Id; id :astTF.Id; is_const :bool; name :string) :string=
   let typ     = ast.data.types.get[id].array
@@ -630,7 +631,7 @@ func statement_variable (ast :astTF.Ast; module :astTF.Id; id :astTF.Id; Out :va
   let binding = ast.data.bindings.get[statement.variable.id]
 
   let is_mutable = binding.mutable.get(false)
-  let is_private = binding.private.get(true)
+  let is_private = statement.variable.private.get(true)
 
   let depth = ast.statement_indent(statement.variable.depth, block_depth)
   var indent = ""
@@ -669,7 +670,7 @@ func procedure_pragmas (ast :astTF.Ast; module :astTF.Id; id :astTF.Id) :string=
 func statement_procedure (ast :astTF.Ast; module :astTF.Id; id :astTF.Id; Out :var Output) :void=
   let statement   = ast.data.statements.get[id]
   let procedure   = ast.data.procedures.get[statement.procedure.id]
-  let is_private  = procedure.private.get(true)
+  let is_private  = statement.procedure.private.get(true)
   let visibility  = if is_private: "static " else: ""
   let pragmas     = ast.procedure_pragmas(module, statement.procedure.id)
   let name        = if procedure.name.isSome: ast.source(module, procedure.name.get.location) else: ""
@@ -706,23 +707,28 @@ func statement_type_object (ast :astTF.Ast; module :astTF.Id; id :astTF.Id; name
     Out.string(module, "typedef struct " & ast.Type(module, parent, false, "") & " " & name & ";\n", target)
     return
   Out.string(module, "typedef struct " & name & " {\n", target)
-  let first   = ast.data.types.get[id].`object`.fields
-  let types   = ast.binding_types(first)
-  var current = first
-  var index   = 0
+  var fields  :seq[astTF.Binding]
+  var current = ast.data.types.get[id].`object`.fields
   while current.isSome:
-    let field = ast.data.bindings.get[current.get]
+    let statement = ast.data.statements.get[current.get].variable
+    fields.add ast.data.bindings.get[statement.id]
+    current = statement.next
+  var types     = newSeq[Option[astTF.Id]](fields.len)
+  var inherited = none(astTF.Id)
+  for index in countdown(fields.len - 1, 0):
+    if fields[index].dataType.isSome: inherited = fields[index].dataType
+    types[index] = inherited
+  for index, field in fields:
     let field_name = if field.name.isSome: ast.source(module, field.name.get.location) else: ""
     Out.string(module, Tab & ast.type_name(module, types[index], false, field_name) & ";\n", target)
-    current = field.next
-    index  += 1
   Out.string(module, "} " & name & ";\n", target)
 
 func statement_type_enum (ast :astTF.Ast; module :astTF.Id; id :astTF.Id; name :string; target :output.Target; Out :var Output) :void=
   Out.string(module, "typedef enum " & name & " {\n", target)
-  var current = ast.data.types.get[id].enumeration.values
+  var current = ast.data.types.get[id].`object`.fields
   while current.isSome:
-    let value = ast.data.bindings.get[current.get]
+    let field = ast.data.statements.get[current.get].variable
+    let value = ast.data.bindings.get[field.id]
     Out.string(module, Tab, target)
     if value.name.isSome:
       Out.string(module, ast.source(module, value.name.get.location), target)
@@ -730,16 +736,17 @@ func statement_type_enum (ast :astTF.Ast; module :astTF.Id; id :astTF.Id; name :
       Out.string(module, " = ", target)
       ast.expression(module, value.value.get, target, Out)
     Out.string(module, ",\n", target)
-    current = value.next
+    current = field.next
   Out.string(module, "} " & name & ";\n", target)
 
 func statement_type (ast :astTF.Ast; module :astTF.Id; id :astTF.Id; Out :var Output) :void=
   let type_id = ast.data.statements.get[id].`type`.id
   let name    = base.type_name(ast, module, type_id)
-  let target  = if ast.type_private(type_id): output.Target.definition else: output.Target.declaration
+  let target  = if ast.data.statements.get[id].`type`.private.get(false): output.Target.definition else: output.Target.declaration
   case ast.data.types.get[type_id].kind
-  of astTF.tObject:      ast.statement_type_object(module, type_id, name, target, Out)
-  of astTF.tEnumeration: ast.statement_type_enum(module, type_id, name, target, Out)
+  of astTF.tObject:
+    if ast.type_object_enum(module, type_id): ast.statement_type_enum(module, type_id, name, target, Out)
+    else:                                     ast.statement_type_object(module, type_id, name, target, Out)
   else: Out.string(module, "typedef " & ast.Type(module, type_id, false, name) & ";\n", target)
 
 
@@ -843,7 +850,7 @@ func statement_pragma (ast :astTF.Ast; module :astTF.Id; id :astTF.Id; Out :var 
     Out.string(module, "\n", output.Target.declaration)
     return
   let value = ast.data.expressions.get[pragma.value.get]
-  if value.kind == astTF.eAffix and value.affix.left.isSome and ast.source(module, value.affix.operator) == "->":
+  if value.kind == astTF.eAffix and value.affix.left.isSome and ast.source(module, value.affix.operator.name) == "->":
     ast.expression(module, value.affix.left.get, output.Target.declaration, Out)
     Out.string(module, " ", output.Target.declaration)
     ast.expression(module, value.affix.right.get, output.Target.declaration, Out)

@@ -14,7 +14,7 @@ proc integer *() :TestData=
     kind: astTF.eLiteral,
     literal: astTF.ExpressionLiteral(
       kind: astTF.LiteralKind.integer,
-      value: astTF.Location(start: 0, `end`: input_value.len),
+      value: astTF.Location(start: 0, `end`: input_value.len - 1),
     ),
   ))
 
@@ -26,6 +26,6 @@ proc large_integer *() :TestData=
     kind: astTF.eLiteral,
     literal: astTF.ExpressionLiteral(
       kind: astTF.LiteralKind.integer,
-      value: astTF.Location(start: 0, `end`: input_value.len),
+      value: astTF.Location(start: 0, `end`: input_value.len - 1),
     ),
   ))

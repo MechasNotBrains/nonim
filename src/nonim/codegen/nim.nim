@@ -155,15 +155,15 @@ func literal *(
 #_____________________________
 func expression *(ast :astTF.Ast; module :astTF.Id; id :astTF.Id; target :output.Target; Out :var Output) :void
 func expression_keyword *(ast :astTF.Ast; module :astTF.Id; id :astTF.Id; target :output.Target; Out :var Output) :void
-func binding_single *(ast :astTF.Ast; module :astTF.Id; id :astTF.Id; separator :string; target :output.Target; Out :var Output) :Option[astTF.Id]
-func binding *(ast :astTF.Ast; module :astTF.Id; id :astTF.Id; target :output.Target; Out :var Output) :void
+func binding_single *(ast :astTF.Ast; module :astTF.Id; id :astTF.Id; separator :string; target :output.Target; Out :var Output; isPrivate :bool = true) :Option[astTF.Id]
+func binding *(ast :astTF.Ast; module :astTF.Id; id :astTF.Id; target :output.Target; Out :var Output; isPrivate :bool = true) :void
 func `type` *(ast :astTF.Ast; module :astTF.Id; id :astTF.Id; target :output.Target; Out :var Output) :void
-func procedure *(ast :astTF.Ast; module :astTF.Id; id :astTF.Id; target :output.Target; Out :var Output, anonymous :bool = false) :void
+func procedure *(ast :astTF.Ast; module :astTF.Id; id :astTF.Id; target :output.Target; Out :var Output, anonymous :bool = false; isPrivate :bool = false) :void
 func type_object_body *(ast :astTF.Ast; module :astTF.Id; id :astTF.Id; target :output.Target; Out :var Output; base_indent :string) :void
-func type_object *(ast :astTF.Ast; module :astTF.Id; id :astTF.Id; target :output.Target; Out :var Output; isBlock :bool = false) :void
-func type_enum *(ast :astTF.Ast; module :astTF.Id; id :astTF.Id; target :output.Target; Out :var Output; isBlock :bool = false) :void
-func type_alias *(ast :astTF.Ast; module :astTF.Id; id :astTF.Id; target :output.Target; Out :var Output; isBlock :bool = false) :void
-func type_procedure *(ast :astTF.Ast; module :astTF.Id; id :astTF.Id; target :output.Target; Out :var Output; isBlock :bool = false) :void
+func type_object *(ast :astTF.Ast; module :astTF.Id; id :astTF.Id; target :output.Target; Out :var Output; isBlock :bool = false; isPrivate :bool = false) :void
+func type_enum *(ast :astTF.Ast; module :astTF.Id; id :astTF.Id; target :output.Target; Out :var Output; isBlock :bool = false; isPrivate :bool = false) :void
+func type_alias *(ast :astTF.Ast; module :astTF.Id; id :astTF.Id; target :output.Target; Out :var Output; isBlock :bool = false; isPrivate :bool = false) :void
+func type_procedure *(ast :astTF.Ast; module :astTF.Id; id :astTF.Id; target :output.Target; Out :var Output; isBlock :bool = false; isPrivate :bool = false) :void
 func generics *(ast :astTF.Ast; module :astTF.Id; id :astTF.Id; target :output.Target; Out :var Output) :void
 #___________________
 func generics *(
@@ -223,7 +223,7 @@ func affix *(
     Out     : var Output;
   ) :void=
   let E = ast.expression(id).affix
-  let operator  = ast.source(module, E.operator, false)
+  let operator  = ast.source(module, E.operator.name)
   let separator = if operator in [".", "@", "->"]: "" else: " "
   if E.left.isSome:
     ast.expression(module, E.left.get, target, Out)
@@ -371,14 +371,15 @@ func type_ptr *(
   if T.optional.get(false): Out.string(module, "Option[", target)
   if T.reference.get(false): Out.string(module, "ref ", target)
   else:           Out.string(module, "ptr ", target)
-  let targetIsObject = ast.typ(T.target).kind == astTF.tObject
+  let pointee = ast.expression(T.target).`type`.id
+  let targetIsObject = ast.typ(pointee).kind == astTF.tObject
   if targetIsObject and not T.optional.get(false) and not T.mutable.get(false): # Nim object coloring edge case: `ref object` / `ptr object`
-    ast.type_object_body(module, T.target, target, Out, indentation)
+    ast.type_object_body(module, pointee, target, Out, indentation)
   elif targetIsObject:
-    let O = ast.typ(T.target).`object`
+    let O = ast.typ(pointee).`object`
     if O.name.isSome: ast.identifier(module, O.name.get, target, Out)
   else:
-    ast.`type`(module, T.target, target, Out)
+    ast.`type`(module, pointee, target, Out)
   if T.optional.get(false): Out.string(module, "]", target)
 #___________________
 func type_array *(
@@ -408,12 +409,13 @@ func type_array *(
   if T.optional.get(false): Out.string(module, "]", target)
 #___________________
 func type_procedure *(
-    ast     : astTF.Ast;
-    module  : astTF.Id;
-    id      : astTF.Id;
-    target  : output.Target;
-    Out     : var Output;
-    isBlock : bool = false;
+    ast       : astTF.Ast;
+    module    : astTF.Id;
+    id        : astTF.Id;
+    target    : output.Target;
+    Out       : var Output;
+    isBlock   : bool = false;
+    isPrivate : bool = false;
   ) :void=
   if isBlock: Out.string(module, indentation, target)
   let T = ast.typ(id).procedure
@@ -421,13 +423,13 @@ func type_procedure *(
   if P.name.isSome:
     ast.identifier(module, P.name.get, target, Out)
     Out.string(module, " ", target)
-    if not P.private.get(false): Out.string(module, "*", target)
+    if not isPrivate: Out.string(module, "*", target)
     if P.generics.isSome: ast.generics(module, P.generics.get, target, Out)
     if T.pragmas.isSome:
       Out.string(module, "{.", target)
       ast.pragma_list(module, T.pragmas.get, target, Out)
       Out.string(module, ".}", target)
-    if not (P.generics.isSome or T.pragmas.isSome or P.private.get(false)):
+    if not (P.generics.isSome or T.pragmas.isSome or isPrivate):
       Out.string(module, " ", target)
     Out.string(module, "= ", target)
   if T.mutable.get(false):  Out.string(module, "var ", target)
@@ -448,9 +450,10 @@ func `type` *(
   of astTF.tPtr         : ast.type_ptr(module, id, target, Out)
   of astTF.tArray       : ast.type_array(module, id, target, Out)
   of astTF.tProcedure   : ast.type_procedure(module, id, target, Out)
-  of astTF.tObject      : ast.type_object(module, id, target, Out)
-  of astTF.tEnumeration : ast.type_enum(module, id, target, Out)
-  of astTF.tAlias       : ast.type_alias(module, id, target, Out)
+  of astTF.tObject      :
+    if ast.type_object_enum(module, id): ast.type_enum(module, id, target, Out)
+    else:                                ast.type_object(module, id, target, Out)
+  of astTF.tAlias      : ast.type_alias(module, id, target, Out)
   else                  : raise newException(Defect, "unreachable")
 
 
@@ -458,23 +461,24 @@ func `type` *(
 # @section Bindings
 #_____________________________
 func binding_single *(
-    ast     : astTF.Ast;
-    module  : astTF.Id;
-    id      : astTF.Id;
+    ast       : astTF.Ast;
+    module    : astTF.Id;
+    id        : astTF.Id;
     separator : string;
-    target  : output.Target;
-    Out     : var Output;
+    target    : output.Target;
+    Out       : var Output;
+    isPrivate : bool = true;
   ) :Option[astTF.Id]=
   let B = ast.binding(id)
   # Generate the name
   if B.name.isSome:
     ast.identifier(module, B.name.get, target, Out)
     if not B.dataType.isSome and not B.value.isSome:
-      if not B.private.get(false): Out.string(module, "*", target)
+      if not isPrivate: Out.string(module, "*", target)
       Out.string(module, ", ", target)
       return B.next
     else: Out.string(module, " ", target)
-    if not B.private.get(false): Out.string(module, "*", target)
+    if not isPrivate: Out.string(module, "*", target)
   # Generate the pragma
   if B.pragmas.isSome:
     ast.pragma(module, B.pragmas.get, target, Out)
@@ -494,15 +498,16 @@ func binding_single *(
   return B.next
 #___________________
 func binding *(
-    ast     : astTF.Ast;
-    module  : astTF.Id;
-    id      : astTF.Id;
-    target  : output.Target;
-    Out     : var Output;
+    ast       : astTF.Ast;
+    module    : astTF.Id;
+    id        : astTF.Id;
+    target    : output.Target;
+    Out       : var Output;
+    isPrivate : bool = true;
   ) :void=
   var current = some(id)
   while current.isSome:
-    current = ast.binding_single(module, current.get, "; ", target, Out)
+    current = ast.binding_single(module, current.get, "; ", target, Out, isPrivate)
 
 
 #_______________________________________
@@ -515,6 +520,7 @@ func procedure *(
     target    : output.Target;
     Out       : var Output;
     anonymous : bool = false;
+    isPrivate : bool = false;
   ) :void=
   let P = ast.procedure(id)
   let isFunc = not P.impure.get(false)
@@ -527,7 +533,7 @@ func procedure *(
   if not anonymous and P.name.isSome:
     ast.identifier(module, P.name.get, target, Out)
     Out.string(module, " ", target)
-  if not anonymous and not P.private.get(false): Out.string(module, "*", target)
+  if not anonymous and not isPrivate: Out.string(module, "*", target)
   if not anonymous and P.generics.isSome: ast.generics(module, P.generics.get, target, Out)
   Out.string(module, "(", target)
   if P.arguments.isSome: ast.binding(module, P.arguments.get, target, Out)
@@ -588,62 +594,65 @@ func variable *(
       elif B.runtime.get(false): "let "
       else:                      "const ",
       target)
-  ast.binding(module, V.id, target, Out)
+  ast.binding(module, V.id, target, Out, V.private.get(false))
 #___________________
 func type_alias *(
-    ast     : astTF.Ast;
-    module  : astTF.Id;
-    id      : astTF.Id;
-    target  : output.Target;
-    Out     : var Output;
-    isBlock : bool = false;
+    ast       : astTF.Ast;
+    module    : astTF.Id;
+    id        : astTF.Id;
+    target    : output.Target;
+    Out       : var Output;
+    isBlock   : bool = false;
+    isPrivate : bool = false;
   ) :void=
   if isBlock: Out.string(module, indentation, target)
   let A = ast.typ(id).alias
   if A.name.isSome: ast.identifier(module, A.name.get, target, Out)
   else: Out.string(module, "UNNAMED_TYPE_ALIAS", target)
   Out.string(module, " ", target)
-  if not A.private.get(false):
+  if not isPrivate:
     Out.string(module, "*", target)
     Out.string(module, " ", target)
   Out.string(module, "= ", target)
   ast.expression(module, A.target, target, Out)
 #___________________
 func type_enum *(
-    ast     : astTF.Ast;
-    module  : astTF.Id;
-    id      : astTF.Id;
-    target  : output.Target;
-    Out     : var Output;
-    isBlock : bool = false;
+    ast       : astTF.Ast;
+    module    : astTF.Id;
+    id        : astTF.Id;
+    target    : output.Target;
+    Out       : var Output;
+    isBlock   : bool = false;
+    isPrivate : bool = false;
   ) :void=
   let base_indent = if isBlock: indentation & indentation else: indentation
   if isBlock: Out.string(module, indentation, target)
-  let E = ast.typ(id).enumeration
+  let E = ast.typ(id).`object`
   if E.name.isSome : ast.identifier(module, E.name.get, target, Out)
   else             : Out.string(module, "_", target)
   Out.string(module, " ", target)
-  if not E.private.get(false):
+  if not isPrivate:
     Out.string(module, "*", target)
   if E.pragmas.isSome:
     ast.pragma(module, E.pragmas.get, target, Out)
-  if not (E.pragmas.isSome or E.private.get(false)):
+  if not (E.pragmas.isSome or isPrivate):
     Out.string(module, " ", target)
   Out.string(module, "=", target)
   Out.string(module, " ", target)
   Out.string(module, "enum", target)
-  var current = E.values
+  var current = E.fields
   while current.isSome:
     Out.string(module, "\n", target)
     Out.string(module, base_indent, target)
-    let V = ast.binding(current.get)
+    let field = ast.statement(current.get).variable
+    let V     = ast.binding(field.id)
     if V.name.isSome: ast.identifier(module, V.name.get, target, Out)
     else:             Out.string(module, "_", target)
     if V.value.isSome:
       Out.string(module, " = ", target)
       ast.expression(module, V.value.get, target, Out)
-    if V.next.isSome: Out.string(module, ",", target)
-    current = V.next
+    if field.next.isSome: Out.string(module, ",", target)
+    current = field.next
 #___________________
 func type_object_body *(
     ast         : astTF.Ast;
@@ -664,15 +673,18 @@ func type_object_body *(
   while current.isSome:
     Out.string(module, "\n", target)
     Out.string(module, base_indent, target)
-    current = ast.binding_single(module, current.get, "", target, Out)
+    let field = ast.statement(current.get).variable
+    discard ast.binding_single(module, field.id, "", target, Out, field.private.get(false))
+    current = field.next
 #___________________
 func type_object *(
-    ast     : astTF.Ast;
-    module  : astTF.Id;
-    id      : astTF.Id;
-    target  : output.Target;
-    Out     : var Output;
-    isBlock : bool = false;
+    ast       : astTF.Ast;
+    module    : astTF.Id;
+    id        : astTF.Id;
+    target    : output.Target;
+    Out       : var Output;
+    isBlock   : bool = false;
+    isPrivate : bool = false;
   ) :void=
   let base_indent = if isBlock: indentation & indentation else: indentation
   if isBlock: Out.string(module, indentation, target)
@@ -683,32 +695,35 @@ func type_object *(
       var hasNames = false
       var check = some(O.fields.get)
       while check.isSome:
-        if ast.binding(check.get).name.isSome: hasNames = true
-        check = ast.binding(check.get).next
+        let member = ast.statement(check.get).variable
+        if ast.binding(member.id).name.isSome: hasNames = true
+        check = member.next
       if hasNames:
         Out.string(module, "tuple[", target)
         var current = some(O.fields.get)
         while current.isSome:
-          let field = ast.binding(current.get)
+          let member = ast.statement(current.get).variable
+          let field  = ast.binding(member.id)
           if field.name.isSome: ast.identifier(module, field.name.get, target, Out); Out.string(module, ": ", target)
           if field.dataType.isSome: ast.expression(module, field.dataType.get, target, Out)
-          current = field.next
+          current = member.next
           if current.isSome: Out.string(module, ", ", target)
         Out.string(module, "]", target)
       else:
         Out.string(module, "(", target)
         var current = some(O.fields.get)
         while current.isSome:
-          let field = ast.binding(current.get)
+          let member = ast.statement(current.get).variable
+          let field  = ast.binding(member.id)
           if field.dataType.isSome: ast.expression(module, field.dataType.get, target, Out)
-          current = field.next
+          current = member.next
           if current.isSome: Out.string(module, ", ", target)
         Out.string(module, ")", target)
       return
   if O.name.isSome: ast.identifier(module, O.name.get, target, Out)
   else: Out.string(module, "UNNAMED_TYPE_ALIAS", target)
   Out.string(module, " ", target)
-  if not O.private.get(false): Out.string(module, "*", target)
+  if not isPrivate: Out.string(module, "*", target)
   if O.generics.isSome: ast.generics(module, O.generics.get, target, Out)
   let isUnion = O.keyword.isSome and ast.source(module, O.keyword.get.location, O.keyword.get.synthetic.get(false)) == "union"
   if O.pragmas.isSome or isUnion:
@@ -718,7 +733,7 @@ func type_object *(
       if O.pragmas.isSome: Out.string(module, ", ", target)
     if O.pragmas.isSome: ast.pragma_list(module, O.pragmas.get, target, Out)
     Out.string(module, ".}", target)
-  if not (O.generics.isSome or O.pragmas.isSome or O.private.get(false)):
+  if not (O.generics.isSome or O.pragmas.isSome or isPrivate):
     Out.string(module, " ", target)
   Out.string(module, "=", target)
   Out.string(module, " ", target)
@@ -735,10 +750,11 @@ func statement_type *(
   let T = ast.statement(id).`type`
   if not isBlock: Out.string(module, "type ", target)
   case ast.typ(T.id).kind
-  of astTF.tAlias       : ast.type_alias(module, T.id, target, Out, isBlock)
-  of astTF.tEnumeration : ast.type_enum(module, T.id, target, Out, isBlock)
-  of astTF.tObject      : ast.type_object(module, T.id, target, Out, isBlock)
-  of astTF.tProcedure   : ast.type_procedure(module, T.id, target, Out, isBlock)
+  of astTF.tAlias       : ast.type_alias(module, T.id, target, Out, isBlock, T.private.get(false))
+  of astTF.tObject      :
+    if ast.type_object_enum(module, T.id): ast.type_enum(module, T.id, target, Out, isBlock, T.private.get(false))
+    else:                                  ast.type_object(module, T.id, target, Out, isBlock, T.private.get(false))
+  of astTF.tProcedure   : ast.type_procedure(module, T.id, target, Out, isBlock, T.private.get(false))
   else                  : raise newException(Defect, "unreachable")
 
 func expression_keyword *(
@@ -767,7 +783,7 @@ func statement_procedure *(
   ) :void=
   let S = ast.statement(id).procedure
   let P = ast.procedure(S.id)
-  ast.procedure(module, S.id, target, Out)
+  ast.procedure(module, S.id, target, Out, isPrivate = S.private.get(false))
   if P.body.isSome:
     Out.string(module, "=\n", target)
     ast.statement_list(module, P.body.get, target, Out, mode)
@@ -821,8 +837,7 @@ func statement_alias *(
   ast.identifier(module, A.name, target, Out)
   Out.string(module, "* = ", target)
   if A.target.isSome:
-    let t_ident = A.target.get
-    ast.identifier(module, t_ident, target, Out)
+    ast.expression(module, A.target.get, target, Out)
 #___________________
 func statement_import *(
     ast     : astTF.Ast;
@@ -849,9 +864,8 @@ func statement_import *(
       let A = ast.alias(symbol_id)
       Out.string(module, ast.source(module, A.name.location, A.name.synthetic.get(false)), target)
       if A.target.isSome:
-        let t_ident = A.target.get
         Out.string(module, " as ", target)
-        Out.string(module, ast.source(module, t_ident.location, t_ident.synthetic.get(false)), target)
+        ast.expression(module, A.target.get, target, Out)
       current = A.next
       if current.isSome: Out.string(module, ", ", target)
 #___________________

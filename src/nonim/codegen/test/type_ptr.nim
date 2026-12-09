@@ -10,14 +10,14 @@ proc simple *() :TestData=
   const input_name = "cint"
   const input_source = input_name & "567890Z"
   result = create(input_source)
-  let name_loc = astTF.Location(start: 0, `end`: input_name.len)
+  let name_loc = astTF.Location(start: 0, `end`: input_name.len - 1)
   let target_id = result.ast.add_type(astTF.Type(
     kind: astTF.tPrimitive,
     primitive: astTF.TypePrimitive(name: astTF.Identifier(location: name_loc)),
   ))
   result.id = result.ast.add_type(astTF.Type(
     kind: astTF.tPtr,
-    `ptr`: astTF.TypePtr(target: target_id),
+    `ptr`: astTF.TypePtr(target: result.ast.add_expression_type(target_id)),
   ))
 
 
@@ -25,16 +25,16 @@ proc to_ptr *() :TestData=
   const input_name = "cint"
   const input_source = input_name & "567890Z"
   result = create(input_source)
-  let name_loc = astTF.Location(start: 0, `end`: input_name.len)
+  let name_loc = astTF.Location(start: 0, `end`: input_name.len - 1)
   let inner_id = result.ast.add_type(astTF.Type(
     kind: astTF.tPrimitive,
     primitive: astTF.TypePrimitive(name: astTF.Identifier(location: name_loc)),
   ))
   let ptr_inner = result.ast.add_type(astTF.Type(
     kind: astTF.tPtr,
-    `ptr`: astTF.TypePtr(target: inner_id),
+    `ptr`: astTF.TypePtr(target: result.ast.add_expression_type(inner_id)),
   ))
   result.id = result.ast.add_type(astTF.Type(
     kind: astTF.tPtr,
-    `ptr`: astTF.TypePtr(target: ptr_inner),
+    `ptr`: astTF.TypePtr(target: result.ast.add_expression_type(ptr_inner)),
   ))

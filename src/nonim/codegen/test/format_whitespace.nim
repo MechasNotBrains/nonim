@@ -11,8 +11,8 @@ proc two_procs *() :TestData=
   const input_proc2 = "bar"
   const input_source = input_proc1 & "\n\n\n" & input_proc2 & "567890Z"
   result = create(input_source)
-  let proc1_loc = astTF.Location(start: 0, `end`: input_proc1.len)
-  let proc2_loc = astTF.Location(start: proc1_loc.`end` + 3, `end`: proc1_loc.`end` + 3 + input_proc2.len)
+  let proc1_loc = astTF.Location(start: 0, `end`: input_proc1.len - 1)
+  let proc2_loc = astTF.Location(start: proc1_loc.`end` + 4, `end`: proc1_loc.`end` + 3 + input_proc2.len)
   let proc1_id = result.ast.add_procedure(astTF.Procedure(
     name: some(astTF.Identifier(location: proc1_loc)),
     impure: some(true),
@@ -37,8 +37,8 @@ proc two_procs_newlines *() :TestData=
   const input_proc2 = "bar"
   const input_source = input_proc1 & input_proc2 & "567890Z"
   result = create(input_source)
-  let proc1_loc = astTF.Location(start: 0, `end`: input_proc1.len)
-  let proc2_loc = astTF.Location(start: proc1_loc.`end`, `end`: proc1_loc.`end` + input_proc2.len)
+  let proc1_loc = astTF.Location(start: 0, `end`: input_proc1.len - 1)
+  let proc2_loc = astTF.Location(start: proc1_loc.`end` + 1, `end`: proc1_loc.`end` + input_proc2.len)
   let proc1_id = result.ast.add_procedure(astTF.Procedure(
     name: some(astTF.Identifier(location: proc1_loc)),
     impure: some(true),
@@ -70,7 +70,7 @@ proc var_then_proc *() :TestData=
   template loc(input :static string) :astTF.Location=
     let start = pos
     pos += input.len.uint64
-    astTF.Location(start: start, `end`: pos)
+    astTF.Location(start: start, `end`: pos - 1)
   template skip(n :uint64) = pos += n
   let name_loc = loc(input_name)
   let type_loc = loc(input_type)

@@ -282,28 +282,28 @@ describe "nonim.codegen.nim | Binding Cases":
     const Expected = partial("binding_named_type.nim")
     var test_case = binding.named_type()
     var Out = Output.create()
-    test_case.ast.binding(test_case.module, test_case.id, Target.definition, Out)
+    test_case.ast.binding(test_case.module, test_case.id, Target.definition, Out, isPrivate = false)
     Out.modules[test_case.module].definitions.eq_str(Expected)
 
   it "must generate a single named binding with a type and a default value", proc()=
     const Expected = partial("binding_named_type_value.nim")
     var test_case = binding.named_type_value()
     var Out = Output.create()
-    test_case.ast.binding(test_case.module, test_case.id, Target.definition, Out)
+    test_case.ast.binding(test_case.module, test_case.id, Target.definition, Out, isPrivate = false)
     Out.modules[test_case.module].definitions.eq_str(Expected)
 
   it "must generate a single named binding with a pragma", proc()=
     const Expected = partial("binding_named_pragma.nim")
     var test_case = binding.named_pragma()
     var Out = Output.create()
-    test_case.ast.binding(test_case.module, test_case.id, Target.definition, Out)
+    test_case.ast.binding(test_case.module, test_case.id, Target.definition, Out, isPrivate = false)
     Out.modules[test_case.module].definitions.eq_str(Expected)
 
   it "must generate a multi named binding with a type and a default value", proc()=
     const Expected = partial("binding_multi_type_value.nim")
     var test_case = binding.multi_type_value()
     var Out = Output.create()
-    test_case.ast.binding(test_case.module, test_case.id, Target.definition, Out)
+    test_case.ast.binding(test_case.module, test_case.id, Target.definition, Out, isPrivate = false)
     Out.modules[test_case.module].definitions.eq_str(Expected)
 
 
@@ -345,7 +345,7 @@ describe "nonim.codegen.nim | Procedure Cases":
     const Expected = partial("procedure_private_impure.nim")
     var test_case = procedure.private_impure()
     var Out = Output.create()
-    test_case.ast.procedure(test_case.module, test_case.id, Target.definition, Out)
+    test_case.ast.procedure(test_case.module, test_case.id, Target.definition, Out, isPrivate = true)
     Out.modules[test_case.module].definitions.eq_str(Expected)
 
   it "must generate a public pure procedure", proc()=

@@ -13,13 +13,13 @@ proc return_literal *() :TestData=
     kind: astTF.eLiteral,
     literal: astTF.ExpressionLiteral(
       kind: astTF.LiteralKind.integer,
-      value: astTF.Location(start: 6, `end`: 8),
+      value: astTF.Location(start: 6, `end`: 7),
     ),
   ))
   let keyword_id = result.ast.add_expression(astTF.Expression(
     kind: astTF.eKeyword,
     keyword: astTF.ExpressionKeyword(
-      keyword: astTF.Identifier(location: astTF.Location(start: 0, `end`: 6)),
+      keyword: astTF.Identifier(location: astTF.Location(start: 0, `end`: 5)),
       value: some(value_id),
     ),
   ))

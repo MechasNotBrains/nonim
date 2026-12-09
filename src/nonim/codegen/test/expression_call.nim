@@ -12,21 +12,21 @@ proc with_arguments *() :TestData=
   let func_id = result.ast.add_expression(astTF.Expression(
     kind: astTF.eIdentifier,
     identifier: astTF.ExpressionIdentifier(
-      name: astTF.Identifier(location: astTF.Location(start: 0, `end`: 3)),
+      name: astTF.Identifier(location: astTF.Location(start: 0, `end`: 2)),
     ),
   ))
   let arg1_id = result.ast.add_expression(astTF.Expression(
     kind      : astTF.eLiteral,
     literal   : astTF.ExpressionLiteral(
       kind    : astTF.LiteralKind.integer,
-      value   : astTF.Location(start: 3, `end`: 4),
+      value   : astTF.Location(start: 3, `end`: 3),
     ),
   ))
   let arg2_id = result.ast.add_expression(astTF.Expression(
     kind    : astTF.eLiteral,
     literal : astTF.ExpressionLiteral(
       kind  : astTF.LiteralKind.integer,
-      value : astTF.Location(start: 4, `end`: 5),
+      value : astTF.Location(start: 4, `end`: 4),
     ),
   ))
   let bind1 = result.ast.add_binding(astTF.Binding(value: some(arg1_id), runtime: some(true)))
@@ -49,12 +49,12 @@ proc with_generics *() :TestData=
   let func_id = result.ast.add_expression(astTF.Expression(
     kind: astTF.eIdentifier,
     identifier: astTF.ExpressionIdentifier(
-      name: astTF.Identifier(location: astTF.Location(start: 0, `end`: 6)),
+      name: astTF.Identifier(location: astTF.Location(start: 0, `end`: 5)),
     ),
   ))
   let generic_type_id = result.ast.add_type(astTF.Type(
     kind: astTF.tPrimitive,
-    primitive: astTF.TypePrimitive(name: astTF.Identifier(location: astTF.Location(start: 6, `end`: 9))),
+    primitive: astTF.TypePrimitive(name: astTF.Identifier(location: astTF.Location(start: 6, `end`: 8))),
   ))
   let generic_type_expr = result.ast.add_expression_type(generic_type_id)
   let generic_binding = result.ast.add_binding(astTF.Binding(dataType: some(generic_type_expr), runtime: some(true)))
@@ -62,7 +62,7 @@ proc with_generics *() :TestData=
     kind: astTF.eLiteral,
     literal: astTF.ExpressionLiteral(
       kind: astTF.LiteralKind.integer,
-      value: astTF.Location(start: 9, `end`: 11),
+      value: astTF.Location(start: 9, `end`: 10),
     ),
   ))
   let arg_binding = result.ast.add_binding(astTF.Binding(value: some(arg_id), runtime: some(true)))
@@ -82,16 +82,16 @@ proc with_multi_generics *() :TestData=
   let func_id = result.ast.add_expression(astTF.Expression(
     kind: astTF.eIdentifier,
     identifier: astTF.ExpressionIdentifier(
-      name: astTF.Identifier(location: astTF.Location(start: 0, `end`: 3)),
+      name: astTF.Identifier(location: astTF.Location(start: 0, `end`: 2)),
     ),
   ))
   let generic_type1 = result.ast.add_type(astTF.Type(
     kind: astTF.tPrimitive,
-    primitive: astTF.TypePrimitive(name: astTF.Identifier(location: astTF.Location(start: 3, `end`: 6))),
+    primitive: astTF.TypePrimitive(name: astTF.Identifier(location: astTF.Location(start: 3, `end`: 5))),
   ))
   let generic_type2 = result.ast.add_type(astTF.Type(
     kind: astTF.tPrimitive,
-    primitive: astTF.TypePrimitive(name: astTF.Identifier(location: astTF.Location(start: 6, `end`: 12))),
+    primitive: astTF.TypePrimitive(name: astTF.Identifier(location: astTF.Location(start: 6, `end`: 11))),
   ))
   let generic_expr1 = result.ast.add_expression_type(generic_type1)
   let generic_expr2 = result.ast.add_expression_type(generic_type2)
@@ -112,7 +112,7 @@ proc without_arguments *() :TestData=
   let func_id = result.ast.add_expression(astTF.Expression(
     kind: astTF.eIdentifier,
     identifier: astTF.ExpressionIdentifier(
-      name: astTF.Identifier(location: astTF.Location(start: 0, `end`: 3)),
+      name: astTF.Identifier(location: astTF.Location(start: 0, `end`: 2)),
     ),
   ))
   result.id = result.ast.add_expression(astTF.Expression(

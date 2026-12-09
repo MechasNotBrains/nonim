@@ -11,10 +11,10 @@ proc immutable *() :TestData=
   const input_target = "int"
   const input_source = input_name & input_target & "567890Z"
   result = create(input_source)
-  let name_loc       = astTF.Location(start: 0, `end`: input_name.len)
-  let target_loc     = astTF.Location(start: name_loc.`end`, `end`: name_loc.`end` + input_target.len)
+  let name_loc       = astTF.Location(start: 0, `end`: input_name.len - 1)
+  let target_loc     = astTF.Location(start: name_loc.`end` + 1, `end`: name_loc.`end` + input_target.len)
   let target_type_id = result.ast.add_type(astTF.Type(kind: astTF.tPrimitive, primitive: astTF.TypePrimitive(name: astTF.Identifier(location: target_loc))))
-  let ptr_type_id    = result.ast.add_type(astTF.Type(kind: astTF.tPtr, `ptr`: astTF.TypePtr(target: target_type_id)))
+  let ptr_type_id    = result.ast.add_type(astTF.Type(kind: astTF.tPtr, `ptr`: astTF.TypePtr(target: result.ast.add_expression_type(target_type_id))))
   let target_expr_id = result.ast.add_expression(astTF.Expression(kind: astTF.eType, `type`: astTF.ExpressionType(id: ptr_type_id)))
   let alias_type_id  = result.ast.add_type(astTF.Type(kind: astTF.tAlias, alias: astTF.TypeAlias(
     name             : some(astTF.Identifier(location: name_loc)),
@@ -29,10 +29,10 @@ proc mutable *() :TestData=
   const input_target = "int"
   const input_source = input_name & input_target & "567890Z"
   result = create(input_source)
-  let name_loc       = astTF.Location(start: 0, `end`: input_name.len)
-  let target_loc     = astTF.Location(start: name_loc.`end`, `end`: name_loc.`end` + input_target.len)
+  let name_loc       = astTF.Location(start: 0, `end`: input_name.len - 1)
+  let target_loc     = astTF.Location(start: name_loc.`end` + 1, `end`: name_loc.`end` + input_target.len)
   let target_type_id = result.ast.add_type(astTF.Type(kind: astTF.tPrimitive, primitive: astTF.TypePrimitive(name: astTF.Identifier(location: target_loc))))
-  let ptr_type_id    = result.ast.add_type(astTF.Type(kind: astTF.tPtr, `ptr`: astTF.TypePtr(target: target_type_id, mutable: some(true))))
+  let ptr_type_id    = result.ast.add_type(astTF.Type(kind: astTF.tPtr, `ptr`: astTF.TypePtr(target: result.ast.add_expression_type(target_type_id), mutable: some(true))))
   let target_expr_id = result.ast.add_expression(astTF.Expression(kind: astTF.eType, `type`: astTF.ExpressionType(id: ptr_type_id)))
   let alias_type_id  = result.ast.add_type(astTF.Type(kind: astTF.tAlias, alias: astTF.TypeAlias(
     name             : some(astTF.Identifier(location: name_loc)),

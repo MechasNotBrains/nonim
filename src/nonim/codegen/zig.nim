@@ -87,12 +87,12 @@ func operator_translate (operator :string) :string=
 func operator_spacing (
     ast      : astTF.Ast;
     module   : astTF.Id;
-    operator : astTF.Location;
+    operator : astTF.Identifier;
     kind     : OperatorKind;
   ) :tuple[before:bool, after:bool]=
   const tight = [".", "!", ".*", ".*.", ".?", ".."]
   result = (before:true, after:true)
-  let op = ast.source(module, operator, synthetic=false)
+  let op = ast.source(module, operator)
   if kind == Prefix : result.before = false
   elif op in tight  : result.before = false
   if kind == Prefix : result.after  = false
@@ -101,11 +101,11 @@ func operator_spacing (
 func operator (
     ast      : astTF.Ast;
     module   : astTF.Id;
-    operator : astTF.Location;
+    operator : astTF.Identifier;
     kind     : OperatorKind;
     Out      : var Output;
   ) :void=
-  let op    = ast.source(module, operator, synthetic=false)
+  let op    = ast.source(module, operator)
   let space = zig.operator_spacing(ast, module, operator, kind)
   #___________________
   if space.before:
@@ -434,7 +434,7 @@ func type_pointer (
   Out.string(module, "*", output.Target.definition)
   if not typ.mutable.get(false):
     Out.string(module, "const ", output.Target.definition)
-  zig.Type(ast, module, typ.target, Out)
+  zig.expression(ast, module, typ.target, Out)
 #___________________
 func type_array (
     ast    : astTF.Ast;
@@ -466,11 +466,12 @@ func type_procedure (
   let typ = ast.typ(id).procedure
   zig.procedure(ast, module, typ.id, Out, ctx= p_type)
 #___________________
-func type_field (
-    ast    : astTF.Ast;
-    module : astTF.Id;
-    id     : astTF.Id;
-    Out    : var Output;
+func type_binding (
+    ast        : astTF.Ast;
+    module     : astTF.Id;
+    id         : astTF.Id;
+    is_private : bool;
+    Out        : var Output;
   ) :Option[astTF.Id]=
   let field = ast.binding(id)
   result = field.next
@@ -481,7 +482,7 @@ func type_field (
   if ast.pragma_has(module, field.pragmas, @["generic"]) and field.value.isSome:
     let value = ast.expression(field.value.get)
     if value.kind == astTF.eProcedure:
-      if not field.private.get(false):
+      if not is_private:
         Out.string(module, "pub", output.Target.definition)
         Out.string(module, " ", output.Target.definition)
       zig.procedure(ast, module, value.procedure.id, Out)
@@ -491,7 +492,7 @@ func type_field (
   # An aliased field is a struct-level declaration, not a data field.
   let is_alias = ast.pragma_has(module, field.pragmas, @["alias"])
   if is_alias:
-    if not field.private.get(false):
+    if not is_private:
       Out.string(module, "pub", output.Target.definition)
       Out.string(module, " ", output.Target.definition)
     let keyw = if field.mutable.get(false): "var" else: "const"
@@ -515,6 +516,16 @@ func type_field (
   # End the field's line
   Out.string(module, if is_alias: ";" else: ",", output.Target.definition)
   Out.string(module, "\n", output.Target.definition)
+#___________________
+func type_field (
+    ast    : astTF.Ast;
+    module : astTF.Id;
+    id     : astTF.Id;
+    Out    : var Output;
+  ) :Option[astTF.Id]=
+  let statement = ast.statement(id).variable
+  discard zig.type_binding(ast, module, statement.id, statement.private.get(false), Out)
+  result = statement.next
 #___________________
 func type_object_fields (
     ast    : astTF.Ast;
@@ -585,9 +596,13 @@ func type_enumeration_values (
     id     : astTF.Id;
     Out    : var Output;
   ) :void=
-  let typ = ast.typ(id).enumeration
-  var current = typ.values
-  while current.isSome: current = zig.type_field(ast, module, current.get, Out)
+  var current = ast.typ(id).`object`.fields
+  while current.isSome:
+    let statement  = ast.statement(current.get)
+    let binding_id = statement.variable.id
+    let is_private = ast.pragma_has(module, ast.binding(binding_id).pragmas, @["private"])
+    discard zig.type_binding(ast, module, binding_id, is_private, Out)
+    current = statement.variable.next
 #___________________
 func type_enumeration (
     ast    : astTF.Ast;
@@ -595,11 +610,11 @@ func type_enumeration (
     id     : astTF.Id;
     Out    : var Output;
   ) :void=
-  let typ = ast.typ(id).enumeration
+  let typ = ast.typ(id).`object`
   Out.string(module, "enum", output.Target.definition)
-  if typ.backing.isSome:
+  if typ.tag.isSome:
     Out.string(module, "(", output.Target.definition)
-    zig.expression(ast, module, typ.backing.get, Out)
+    zig.expression(ast, module, typ.tag.get, Out)
     Out.string(module, ")", output.Target.definition)
   Out.string(module, " ", output.Target.definition)
   Out.string(module, "{", output.Target.definition)
@@ -620,8 +635,9 @@ func Type (
   of tPtr         : zig.type_pointer(ast, module, id, Out)
   of tArray       : zig.type_array(ast, module, id, Out)
   of tProcedure   : zig.type_procedure(ast, module, id, Out)
-  of tEnumeration : zig.type_enumeration(ast, module, id, Out)
-  of tObject      : zig.type_object(ast, module, id, Out)
+  of tObject      :
+    if ast.type_object_enum(module, id): zig.type_enumeration(ast, module, id, Out)
+    else:                                zig.type_object(ast, module, id, Out)
   of tRange       : fail "range types are not supported in Zig"
 
 
@@ -943,7 +959,7 @@ func expression_affix (
   if expr.left.isSome:
     zig.expression(ast, module, expr.left.get, Out)
   #___________________
-  zig.operator(ast, module, expr.operator, kind, Out)
+  zig.operator(ast, module, expr.operator.name, kind, Out)
   #___________________
   if expr.right.isSome:
     zig.expression(ast, module, expr.right.get, Out)
@@ -1328,7 +1344,7 @@ func statement_import_withSymbols (
     let S      = ast.alias(current.get)
     let symbol = ast.source(module, S.name)
     let name   =
-      if S.target.isSome : ast.source(module, S.target.get)
+      if S.target.isSome : ast.source(module, ast.expression(S.target.get).identifier.name)
       else               : symbol.split(".")[^1]
     #___________________
     # public marker for sub-symbols only
@@ -1399,7 +1415,7 @@ func statement_alias (
   Out.string(module, " ", output.Target.definition)
   Out.string(module, "=", output.Target.definition)
   Out.string(module, " ", output.Target.definition)
-  if alias.target.isSome : zig.identifier(ast, module, alias.target.get, Out)
+  if alias.target.isSome : zig.expression(ast, module, alias.target.get, Out)
   else                   : Out.string(module, "?*anyopaque", output.Target.definition)
 #___________________
 func statement_expression (

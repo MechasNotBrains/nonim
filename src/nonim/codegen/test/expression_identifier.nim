@@ -13,7 +13,7 @@ proc plain *() :TestData=
   result.id = result.ast.add_expression(astTF.Expression(
     kind: astTF.eIdentifier,
     identifier: astTF.ExpressionIdentifier(
-      name: astTF.Identifier(location: astTF.Location(start: 0, `end`: input_name.len)),
+      name: astTF.Identifier(location: astTF.Location(start: 0, `end`: input_name.len - 1)),
     ),
   ))
 
@@ -23,6 +23,6 @@ proc keyword *(word :string) :TestData=
   result.id = result.ast.add_expression(astTF.Expression(
     kind: astTF.eIdentifier,
     identifier: astTF.ExpressionIdentifier(
-      name: astTF.Identifier(location: astTF.Location(start: 0, `end`: uint64(word.len))),
+      name: astTF.Identifier(location: astTF.Location(start: 0, `end`: uint64(word.len) - 1)),
     ),
   ))

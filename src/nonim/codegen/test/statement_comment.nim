@@ -9,8 +9,8 @@ import ./data
 proc line_from *(kind :static string; input_text :static string = " this is a comment") :TestData=
   const input_source = kind & input_text & "567890Z"
   result = create(input_source)
-  let kind_loc = astTF.Location(start: 0, `end`: kind.len)
-  let text_loc = astTF.Location(start: kind_loc.`end`, `end`: kind_loc.`end` + input_text.len)
+  let kind_loc = astTF.Location(start: 0, `end`: kind.len - 1)
+  let text_loc = astTF.Location(start: kind_loc.`end` + 1, `end`: kind_loc.`end` + input_text.len)
   let comment_id = result.ast.add_comment(astTF.Comment(
     kind: astTF.Identifier(location: kind_loc),
     text: text_loc,
@@ -25,8 +25,8 @@ proc line_from *(kind :static string; input_text :static string = " this is a co
 proc doc_from *(kind :static string; input_text :static string = " this is a doc comment") :TestData=
   const input_source = kind & input_text & "567890Z"
   result = create(input_source)
-  let kind_loc = astTF.Location(start: 0, `end`: kind.len)
-  let text_loc = astTF.Location(start: kind_loc.`end`, `end`: kind_loc.`end` + input_text.len)
+  let kind_loc = astTF.Location(start: 0, `end`: kind.len - 1)
+  let text_loc = astTF.Location(start: kind_loc.`end` + 1, `end`: kind_loc.`end` + input_text.len)
   let comment_id = result.ast.add_comment(astTF.Comment(
     kind: astTF.Identifier(location: kind_loc),
     text: text_loc,
@@ -42,8 +42,8 @@ proc multiline_from *(kind :static string) :TestData=
   const input_text = " first line\n second line\n third line"
   const input_source = kind & input_text & "567890Z"
   result = create(input_source)
-  let kind_loc = astTF.Location(start: 0, `end`: kind.len)
-  let text_loc = astTF.Location(start: kind_loc.`end`, `end`: kind_loc.`end` + input_text.len)
+  let kind_loc = astTF.Location(start: 0, `end`: kind.len - 1)
+  let text_loc = astTF.Location(start: kind_loc.`end` + 1, `end`: kind_loc.`end` + input_text.len)
   let comment_id = result.ast.add_comment(astTF.Comment(
     kind: astTF.Identifier(location: kind_loc),
     text: text_loc,
