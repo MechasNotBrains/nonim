@@ -38,9 +38,11 @@ proc strValue *(node :PNode) :string=
       of '\t' : "\\t"
       of '\r' : "\\r"
       of '\\' : "\\\\"
+      of '\'' : "\\'"
       of '\0' : "\\x00"
       else    : $character
-  of nkIntLit..nkUInt64Lit     : result = $node.intVal
+  of nkIntLit..nkInt64Lit      : result = $node.intVal
+  of nkUIntLit..nkUInt64Lit    : result = $cast[uint64](node.intVal)
   of nkFloatLit..nkFloat128Lit : result = $node.floatVal
   of nkStrLit                  :
     result = ""
